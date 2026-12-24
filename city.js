@@ -401,7 +401,7 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
   };
   const launch = (from, j, more) => {
     const B = nodes[j], dx = B.e[0] - from.e[0], dz = B.e[2] - from.e[2], L = Math.hypot(dx, dz), a = arm(from).psi, b = arm(B).psi, back = Math.atan2(-dx, -dz);
-    leg = { j, u: 0, A: from, L, top: clamp(L * 0.125, 170, 430), far: clamp(L * 0.19, 380, 900), T: clamp(1.9 + L / 4500, 2.1, 3.3), ...more };
+    leg = { j, u: 0, A: from, L, top: clamp(L * 0.125, 170, 430), far: clamp(L * 0.19, 380, 900), T: clamp(1.5 + L / 9000, 1.6, 2), ...more };
     // с какого бока огибать, чтобы не задеть Байтерек и высотку
     let best = 1e9, pick; for (const o of [0.3, -0.3, 0.6, -0.6, 0, 0.95, -0.95, 1.3, -1.3]) {
       const d = L < 150 ? wrap(b - a) / 2 + (Math.abs(o) > 0.3 ? o : 0) : wrap(back + o - a); leg.turn = [d, wrap(b - a - d)]; let n = Math.abs(leg.turn[0]) * 0.2 + Math.abs(leg.turn[1]) * 0.2 + Math.abs(o) * 0.1;
