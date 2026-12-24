@@ -360,7 +360,7 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
     const [gx, gn] = az2(SIGN.az), d = 300 * (tall ? Math.min(far * 0.98, 1.95) : low ? 1.3 : 1); add(7, V(SIGN.at[0] + gx * d, SIGN.at[1] + gn * d, SIGN.base + 34), V(SIGN.at[0], SIGN.at[1], SIGN.base + (tall ? 36 : 20)), 0, tall ? 0.2 : low ? 0.23 : 0.13, true); em(7, V(SIGN.at[0], SIGN.at[1], SIGN.base + 64)); rest(7, tall ? 66 : 92, 34, 8, [gx, gn]);
     const by = (a, b) => a.p - b.p; path = track(K.sort(by)); embers = track(E.sort(by));
   };
-  let dpr = Math.min(devicePixelRatio || 1, small ? 1.6 : 1.75);
+  const full = Math.min(devicePixelRatio || 1, small ? 1.6 : 1.75); let dpr = full, before = 0, settled = full <= 0.85;
   const resize = () => { W = canvas.clientWidth || innerWidth; H = canvas.clientHeight || innerHeight; renderer.setPixelRatio(dpr); renderer.setSize(W, H, false); cam.aspect = W / H; plan(); U.uPx.value = H * dpr / (2 * Math.tan(cam.fov * Math.PI / 360)); };
 
   /* ---------- кадр ---------- */
@@ -412,8 +412,16 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
     raf = 0; if (dead || !seen) return;
     const raw = (now - last) / 1000 || 0.016, dt = Math.min(0.05, raw); last = now; time += dt;
     advance(dt);
-    // слабое устройство: рисуем менее подробно, чтобы полёт оставался плавным
-    if (raw < 0.2 && time > 2) { slow += raw; if (++frames === 45) { if (slow / 45 > 0.0235 && dpr > 0.85) { dpr = Math.max(0.85, dpr - 0.25); resize(); } slow = frames = 0; } }
+    // слабое устройство: рисуем менее подробно, чтобы полёт оставался плавным. Не помогло — значит, кадры держит само устройство
+    // (экономия заряда даёт ровно 30 в секунду): возвращаем чёткость и больше не трогаем
+    if (raw < 0.2 && time > 2 && !settled) {
+      slow += raw;
+      if (++frames === 45) {
+        const avg = slow / 45; slow = frames = 0;
+        if (dpr <= 0.85) { settled = true; if (avg > before * 0.85) { dpr = full; resize(); } }
+        else if (avg > 0.0235) { before = before || avg; dpr = Math.max(0.85, dpr - 0.4); resize(); }
+      }
+    }
     raf = requestAnimationFrame(tick);
   };
   const wake = () => { if (!raf && !dead && seen) { last = performance.now(); raf = requestAnimationFrame(tick); } };
