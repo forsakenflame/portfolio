@@ -3,8 +3,9 @@
    Номер p — где мы на маршруте: 0 — начало, 1…5 — работы, 6 — обзор города, 7 — вывеска.
    Страница (app.js) только говорит «лети к p», всё движение считается здесь. */
 import * as THREE from 'three';
-import { LANDMARKS, makePalette } from './landmarks.js?v=2';
+import { LANDMARKS, makePalette } from './landmarks.js?v=5';
 import { createComet } from './comet.js?v=3';
+import { buildAkorda, buildPyramid } from './palaces.js?v=5';
 import { buildBaiterek } from './baiterek.js?v=3';
 
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -45,6 +46,12 @@ const COMMON = `
     float best = 1e9, t = 0.;
     for (int i = 0; i < 4; i++) { vec2 a = uR[i], b = uR[i + 1] - a; float k = clamp(dot(q - a, b) / dot(b, b), 0., 1.), d = length(q - a - b * k); if (d < best) { best = d; t = float(i) + 1. + k; } }
     return t - .16 + best / 4200.;
+  }
+  vec3 earth(vec3 w){
+    float T = routeT(w.xz), lit = smoothstep(T, T + .22, uLit), n = hash(floor(w.xz / 90.));
+    vec3 c = vec3(.0030, .0048, .0098) + vec3(.020, .0095, .0040) * lit * n + uDawn * vec3(.016, .017, .022);
+    vec3 e = uEmber - w; float d = dot(e, e); c += vec3(1., .40, .10) * .11 * uEmberI / (1. + d / 2600.);
+    return c;
   }`;
 
 /* ---------- кривая через ключевые точки: p → значения ---------- */
@@ -89,9 +96,7 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
   /* ---------- земля ---------- */
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(26000, 26000).rotateX(-Math.PI / 2), shader('varying vec3 w; void main(){ w = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }',
     `varying vec3 w; uniform float uGrid; void main(){
-      float T = routeT(w.xz), lit = smoothstep(T, T + .22, uLit), n = hash(floor(w.xz / 90.));
-      vec3 c = vec3(.0030, .0048, .0098) + vec3(.020, .0095, .0040) * lit * n + uDawn * vec3(.016, .017, .022);
-      vec3 e = uEmber - w; float d = dot(e, e); c += vec3(1., .40, .10) * .11 * uEmberI / (1. + d / 2600.);
+      vec3 c = earth(w);
       float r = distance(w.xz, uR[2]), m = uGrid * smoothstep(uGrid * 1900., uGrid * 1900. - 260., r);
       vec2 g = w.xz / 50., f = fwidth(g), l = 1. - smoothstep(vec2(0.), f * 1.5, abs(fract(g - .5) - .5)); float a = max(l.x, l.y) * clamp(.25 / max(f.x, f.y), 0., 1.);
       c = mix(c, vec3(.0025, .0070, .0170), m * .85); c += m * (a * vec3(.012, .085, .13) + vec3(.05, .45, .7) * exp(-abs(r - uGrid * 1880.) / 26.) * (1. - uGrid));
@@ -215,7 +220,7 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
     P.cyanGlow.emissive.set(0xffb765); P.gold.emissive.set(0x9a5c10); P.warm.emissive.set(0xff9a40); P.warm.opacity = 0.3; P.stained.emissive.set(0xff9a3a); P.white.color.set(0xd9d4cc); P.white.emissive.set(0x3d2e1e); P.gold.color.set(0xe8ab45); P.white.shininess = 20; P.stoneDark.color.set(0x1a2030); P.stoneDark.emissive.set(0x05070c); P.stone.emissive.set(0x2a2018); P.travertine.emissive.set(0x3a2412);
     for (const [, x, n, rot, build] of LANDMARKS) { const g = build(P); g.position.set(x, 0, -n); g.rotation.y = rot * Math.PI / 180; g.updateMatrixWorld(true); g.traverse((o) => { o.matrixAutoUpdate = false; }); scene.add(g); }
   }
-  scene.add(buildBaiterek(shader, small));
+  scene.add(buildBaiterek(shader, small), buildAkorda(shader), buildPyramid(shader));
   const orb = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffa53a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.5, fog: false })); orb.position.copy(V(-1009, 1474, 88)); orb.scale.setScalar(120); scene.add(orb);
   await breath();
 
@@ -348,8 +353,17 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
     const st = (s, extra = 0) => { const [dx, dn] = s.dir, d = s.dist * far * (tall && s.id === 'astra' ? 1.22 : 1) + extra; return [V(s.at[0] + dx * d, s.at[1] + dn * d, s.base + s.up * (tall ? 1.35 : 1)), V(s.at[0], s.at[1], s.base + s.look)]; };
     // начало: над площадью у Хан Шатыра, взгляд вдоль бульвара на Байтерек, Акорду и реку
     add(0, tall ? V(-1400, 1616, 40) : V(-1262, 1566, 26), V(-700, 1360, tall ? 118 : 116), tall ? 0.03 : 0.17, tall ? clamp(0.15 + (800 - H) * 0.0007, 0.15, 0.235) : -0.1, true); em(0, calm ? (tall ? V(-1130, 1478, 82) : V(-1092, 1467, 76)) : V(-1009, 1474, tall ? 90 : 84)); rest(0, 37, 37, tall ? 6 : 11, [-0.94, 0.34]);
-    add(0.4, V(-520, 1330, 235), V(900, 1130, 70), 0.04, 0); em(0.4, V(-100, 1300, 190));
-    add(0.75, V(2050, 1150, 260), V(3200, 1128, 80), 0.05, 0); em(0.72, V(2450, 1170, 170));
+    // мимо Акорды и Пирамиды: облёт сбоку, огонёк проходит у самых стен и освещает их
+    const near = (t, from, k) => V(t[0] + from[0] * k, t[1] + from[1] * k, from[2]), Q = tall ? 1.55 : 1, AK = [104, 1202], PY = [1285, 911];
+    // между двумя круглыми башнями у площади — ровно посередине
+    add(0.1, V(-1075, 1384, tall ? 72 : 62), V(-560, 1300, 84), tall ? 0 : 0.17, tall ? 0.17 : -0.02);   // мимо Байтерека, а не сквозь него
+    add(0.2, tall ? V(-690, 1326, 84) : V(-500, 1318, 74), V(...AK, tall ? 60 : 62), tall ? 0 : 0.17, tall ? 0.17 : 0);
+    add(0.3, tall ? V(-410, 1303, 92) : V(-226, 1250, 78), V(...AK, tall ? 36 : 34), tall ? 0 : 0.17, tall ? 0.17 : 0); em(0.3, V(20, 1246, 66));
+    add(0.41, near(AK, [-165, 185, 92], Q), tall ? V(...AK, 36) : V(150, 1196, 38), tall ? 0 : 0.16, tall ? 0.1 : 0); em(0.41, V(150, 1290, 84));
+    add(0.5, V(430, 1235, 128), V(...PY, 40), tall ? 0 : 0.1, tall ? 0.08 : 0); em(0.5, V(860, 1130, 100));
+    add(0.59, near(PY, [-265, 110, 94], Q), V(...PY, 44), tall ? 0 : 0.08, tall ? 0.08 : 0); em(0.58, V(1246, 976, 84));
+    add(0.67, near(PY, [-70, 250, 122], Q), V(1345, 915, 50), tall ? 0 : 0.12, tall ? 0.06 : 0); em(0.68, V(1560, 1050, 116));
+    add(0.82, V(2250, 1230, 250), V(3200, 1128, 80), 0.05, 0); em(0.8, V(2650, 1170, 160));
     const mid = [[1.5, [3150, 2500, 190], [2350, 3300, 60]], [2.32, [1750, 3900, 210], [500, 2600, 60]], [2.62, [500, 2350, 260], [-900, 1500, 70]], [3.5, [-690, 250, 190], [-1130, -1050, 60]], [4.5, [-800, -2250, 170], [-1010, -3300, 50]]];
     for (const [p, a, b] of mid) { add(p, V(...a), V(...b), X * 0.4, 0.04); em(p + 0.05, V(mix(a[0], b[0], 0.42), mix(a[1], b[1], 0.42), mix(a[2], b[2], 0.42))); }
     for (const s of STOPS) { const [a, b] = st(s); add(s.p, a, b, s.id === 'astra' ? (tall ? 0.17 : 0.245) : X, s.id === 'astra' && !tall ? 0.02 : Y, true); const [dx, dn] = s.dir, r = [dn, -dx], A = s.id === 'astra', o = calm ? (A ? 40 : tall ? -34 : -50) : 0, f = calm ? (A ? 22 : -14) : 0; em(s.p, V(s.at[0] + dx * f - r[0] * o, s.at[1] + dn * f - r[1] * o, s.base + (A ? (calm ? 26 : 97) : SH + (calm ? 4 : tall ? 9 : 15)))); if (A) rest(s.p, 31, 31, 5, [0, 1]); else rest(s.p, tall ? 32 : 47, 26, tall ? 4 : 7, s.dir); }

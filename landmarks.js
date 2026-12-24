@@ -1,5 +1,5 @@
 /* Достопримечательности Астаны: модели из проекта Astra (static/js/landmarks.js), здесь — только те, что видны в полёте.
-   Контуры — © участники OpenStreetMap (ODbL). Байтерек — отдельно, в baiterek.js. Собирает portfolio-tools/landmarks.py */
+   Контуры — © участники OpenStreetMap (ODbL). Байтерек, Акорда и Пирамида — отдельно, в baiterek.js и palaces.js. Собирает portfolio-tools/landmarks.py */
 import * as THREE from 'three';
 const PI = Math.PI;
 const DATA = {"khanBase":[[94.9,5.4],[93.4,-0.9],[84.4,-15.1],[71.3,-27.3],[54,-39.6],[36.8,-47.1],[19.2,-51.2],[-2.2,-52.6],[-21.3,-51.5],[-37,-47.4],[-50.5,-41.5],[-63.3,-34.8],[-76.8,-22.9],[-88.4,-6.5],[-96.2,12.9],[-99.2,34.1],[-96.2,55.7],[-88,75.4],[-74.9,92.5],[-57.7,105.5],[-37.8,113.7],[-16.8,116.7],[1.9,115.2],[21.8,111.1],[50.3,96.6],[64.5,84.7],[78.8,67.2],[87,52.3],[91.9,41.9],[95.6,28.9],[96.7,14.7]],"parts":{"abu":[[8,0,[[8.2,76.7],[-5.3,24.6],[30.3,15.6],[43.8,67.4],[77.2,58.8],[60.3,-5.2],[100.4,-15.6],[82.4,-85.3],[20.6,-69.2],[14.2,-94.9],[-0.4,-93.1],[-15,-90.1],[-29.3,-86],[-43.1,-80],[-35.6,-50.6],[-97.8,-34.6],[-92.2,-13.8],[-63,-20.5],[-34.9,87.5]]],[52,0,[[-64.1,95.3],[-34.9,87.5],[-51.7,22.3],[-81.4,29.4]]],[5,0,[[-105.3,-64],[-97.8,-34.6],[-35.6,-50.6],[-43.1,-80]]],[103,0,[[80.2,-10.4],[96.7,54],[116.9,48.8],[100.4,-15.6]]],[107,0,[[80.2,-10.4],[60.3,-5.2],[77.2,58.8],[96.7,54]]],[41,0,[[-92.2,-13.8],[-81.4,29.4],[-51.7,22.3],[-63,-20.5]]],[382,0,[[4.9,63.7],[40.5,54.4],[33.7,28.7],[-1.9,37.6]]],[99,0,[[16.5,-85.3],[78.3,-100.9],[75.7,-110.6],[14.2,-94.9]]],[92,0,[[18.3,-78.9],[20.6,-69.2],[82.4,-85.3],[79.8,-94.6]]],[77,0,[[-1.9,37.6],[33.7,28.7],[30.3,15.6],[-5.3,24.6]]],[169,0,[[4.9,63.7],[8.2,76.7],[43.8,67.4],[40.5,54.4]]],[110,0,[[18.3,-78.9],[79.8,-94.6],[78.3,-100.9],[16.5,-85.3]]],[5,0,[[-67.5,-91.6],[-66,-86.4],[-57.7,-88.6],[-58.9,-93.8]]]]}};
@@ -227,59 +227,6 @@ function buildNurAlem(P) {
   orbit.rotation.z = 0.45;
   return finish(g);
 }
-function buildPalace(P) {
-  const T = THREE, g = new T.Group();
-  const BASE = 43.84, H = 62, BODY = 50, BLOCK = 15;       // BASE — радиус описанной окружности (сторона 62 м)
-  const rTop = BASE * (1 - BODY / H);
-
-  mk(g, new T.CylinderGeometry(50, 78, BLOCK, 4), P.earth, 0, BLOCK / 2, 0).rotation.y = PI / 4;
-  const body = mk(g, new T.CylinderGeometry(rTop, BASE, BODY, 4), P.travertine, 0, BLOCK + BODY / 2, 0);
-  body.rotation.y = PI / 4;
-  mk(g, new T.ConeGeometry(rTop, H - BODY, 4), P.stained, 0, BLOCK + BODY + (H - BODY) / 2, 0).rotation.y = PI / 4;   // витражный шпиль
-
-  [12, 24, 36, 46].forEach((h) => {                          // золотые пояса
-    const r = BASE * (1 - h / H) + 0.25;
-    mk(g, new T.CylinderGeometry(r, r, 0.7, 4), P.gold, 0, BLOCK + h, 0).rotation.y = PI / 4;
-  });
-  const edges = new T.LineSegments(new T.EdgesGeometry(body.geometry), P.lineCyan);
-  edges.rotation.y = PI / 4;
-  edges.position.y = BLOCK + BODY / 2;
-  g.add(edges);
-  return finish(g);
-}
-function buildAkorda(P) {
-  const T = THREE, g = new T.Group();
-  box(g, P.stone, 70, 3, 190, 0, 0, 0);
-  box(g, P.white, 46, 30, 70, 0, 3, 0);                      // центральный корпус
-  box(g, P.gold, 47, 1.1, 71, 0, 32.4, 0);
-  [-1, 1].forEach((s) => {
-    box(g, P.white, 38, 20, 46, 2, 3, s * 58);               // крылья
-    box(g, P.gold, 39, 1, 47, 2, 22.4, s * 58);
-    box(g, P.glassDeep, 0.6, 9, 34, -17.4, 8, s * 58);
-    for (let i = -3; i <= 3; i++) cyl(g, P.white, 0.7, 0.7, 15, -19.5, 3, s * 58 + i * 5.4, 12);
-    box(g, P.white, 5, 1, 46, -19.5, 18, s * 58);
-  });
-  box(g, P.glassDeep, 0.6, 16, 56, -23.4, 8, 0);
-  for (let i = -6; i <= 6; i++) cyl(g, P.white, 0.9, 0.9, 25, -27, 3, i * 5.2, 12);   // колоннада
-  box(g, P.white, 7, 1.2, 70, -25, 28, 0);
-
-  cyl(g, P.white, 17, 17, 11, 0, 33, 0, 48);                 // барабан
-  ring(g, P.gold, 17.2, 0.6, 0, 44, 0);
-  dome(g, P.domeBlue, 17, 0, 44, 0, 1.05);                   // синий купол
-  for (let i = 0; i < 16; i++) {                             // золотые рёбра
-    const a = (i / 16) * PI * 2, pts = [];
-    for (let k = 0; k <= 12; k++) {
-      const t = (k / 12) * (PI / 2);
-      pts.push(new T.Vector3(Math.cos(a) * 17 * Math.cos(t), 44 + 17 * 1.05 * Math.sin(t), Math.sin(a) * 17 * Math.cos(t)));
-    }
-    line(g, P.lineGold, pts);
-  }
-  cyl(g, P.gold, 2.6, 3.2, 5, 0, 61.7, 0, 24);               // фонарь
-  cyl(g, P.gold, 0.9, 0.5, 13, 0, 66.7, 0, 10);              // шпиль до ≈ 80 м
-  mk(g, new T.SphereGeometry(2, 20, 14), P.gold, 0, 74, 0);  // «солнце»
-  ring(g, P.gold, 3.6, 0.2, 0, 74, 0);
-  return finish(g);
-}
 function buildAbuDhabi(P) {
   const g = new THREE.Group(), parts = partsOf("abu");
   addParts(g, P.white, parts.filter((p) => p[0] < 300), 6);
@@ -319,7 +266,7 @@ function buildArch(P) {
 // [название, x восток, y север, поворот°, сборка] — метры от центра карты
 export const LANDMARKS = [
   ['khan', -2873, 1904, 0, buildKhanShatyr], ['mosque', 1900, 1153, -15, buildMosque],
-  ['nur', -2013, -2847, 0, buildNurAlem], ['palace', 1290, 898, -15, buildPalace], ['akorda', 103, 1194, -15, buildAkorda],
+  ['nur', -2013, -2847, 0, buildNurAlem], 
   ['adp', -1194, 774, 0, buildAbuDhabi], ['arch', -1042, -1183, 0, buildArch],
 ];
 export { makePalette };
