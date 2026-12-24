@@ -64,6 +64,9 @@ p { text-wrap: pretty; }
 /* мягкая тень под текстом, а не затемнение всего кадра */
 .is-3d .stop__in::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #050912eb 0, #050912d1 24%, #0509128f 38%, #05091238 50%, #05091200 60%); pointer-events: none; }
 .is-3d .panel > * { opacity: 0; transform: translateY(18px); transition: opacity .32s ease-out, transform .5s var(--ease); }
+/* затемнение едет вместе с разделом: сверху и снизу оно сходит на нет, иначе по экрану ползёт резкая полоса */
+.is-3d { --u: 1vh; } @supports (height: 1svh) { .is-3d { --u: 1svh; } }
+.is-3d .stop:not(.stop--last) .stop__in::before { inset: calc(var(--u) * -26) 0; -webkit-mask-image: linear-gradient(transparent, #000 calc(var(--u) * 26), #000 calc(100% - var(--u) * 26), transparent); mask-image: linear-gradient(transparent, #000 calc(var(--u) * 26), #000 calc(100% - var(--u) * 26), transparent); }
 .is-3d .stop__in::before { opacity: 0; transition: opacity .5s ease-out; }
 .is-3d .is-on .stop__in::before { opacity: 1; }
 .is-3d .stop--last .stop__in::before { background: linear-gradient(0deg, #050912f0 0, #050912c4 26%, #0509125c 40%, #05091200 54%); }
@@ -144,8 +147,10 @@ p { text-wrap: pretty; }
   .is-3d .stop__in { align-items: flex-end; padding-bottom: max(22px, env(safe-area-inset-bottom)); }
   .is-3d .panel { width: 100%; max-width: 36rem; }
   .is-3d .stop__in::before, .is-3d .stop--last .stop__in::before { background: linear-gradient(0deg, #050912fa 0, #050912eb 34%, #050912a3 48%, #05091200 60%); }
+  .is-3d .stop:not(.stop--last) .stop__in::before { inset: 0 0 calc(var(--u) * -26); -webkit-mask-image: none; mask-image: none; background: linear-gradient(0deg, #05091200 0, #0509125c calc(var(--u) * 8), #050912c4 calc(var(--u) * 17), #050912fa calc(var(--u) * 26), #050912eb calc(var(--u) * 60), #050912a3 calc(var(--u) * 74), #05091200 calc(var(--u) * 86)); }
 }
-@media (min-width: 600px) and (max-width: 860px) and (orientation: portrait) { .is-3d .stop__in::before, .is-3d .stop--last .stop__in::before { background: linear-gradient(0deg, #050912fa 0, #050912e6 24%, #05091299 32%, #05091200 42%); } }
+@media (min-width: 600px) and (max-width: 860px) and (orientation: portrait) { .is-3d .stop__in::before, .is-3d .stop--last .stop__in::before { background: linear-gradient(0deg, #050912fa 0, #050912e6 24%, #05091299 32%, #05091200 42%); }
+  .is-3d .stop:not(.stop--last) .stop__in::before { background: linear-gradient(0deg, #05091200 0, #0509125c calc(var(--u) * 8), #050912c4 calc(var(--u) * 17), #050912fa calc(var(--u) * 26), #050912e6 calc(var(--u) * 50), #05091299 calc(var(--u) * 58), #05091200 calc(var(--u) * 68)); } }
 @media (min-width: 1700px) { html { font-size: 112.5%; } }
 @media (min-width: 861px) and (max-width: 1280px) { .is-3d .stop:not(.stop--hero):not(.stop--last) .panel { width: min(100%, 36vw); } }
 @media (max-height: 480px) and (orientation: landscape) {

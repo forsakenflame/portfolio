@@ -260,16 +260,33 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
   const tex = (u) => new Promise((ok) => loader.load(u, (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); renderer.initTexture(t); ok(t); }, undefined, () => ok(null)));
   const base = new URL('./', import.meta.url).href;
 
+  /* предмет не выезжает сквозь экран (сбоку было видно, как он его протыкает), а проявляется на своём месте снизу вверх:
+     всё выше среза не рисуется, сам срез светится, вокруг него поднимается кольцо */
+  const reveal = (s, root, top, R, x, z) => {
+    const uCut = { value: 1e4 }, uCutC = { value: new THREE.Color(s.accent) }, uCutK = { value: 0 }, sprites = [], done = new Set();
+    root.traverse((o) => {
+      if (o.isSprite) { sprites.push(o); return; } const m = o.material; if (!m || done.has(m)) return; done.add(m);
+      const prev = m.onBeforeCompile, key = m.customProgramCacheKey();
+      m.onBeforeCompile = (q, rr) => {
+        prev.call(m, q, rr); Object.assign(q.uniforms, { uCut, uCutC, uCutK });
+        q.vertexShader = 'varying float vCut;\n' + q.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvCut = (modelMatrix * vec4(transformed, 1.)).y;');
+        q.fragmentShader = 'varying float vCut; uniform float uCut, uCutK; uniform vec3 uCutC;\n' + q.fragmentShader.replace('void main() {', 'void main() { if (vCut > uCut) discard;').replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb += (uCutC * 1.6 + .5) * uCutK * smoothstep(1.5, 0., uCut - vCut);\n#include <tonemapping_fragment>');
+      }; m.customProgramCacheKey = () => key + '|cut'; m.needsUpdate = true;
+    });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(R, 0.24, 6, 96).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: s.accent, toneMapped: false, transparent: true, depthWrite: false, fog: false })); ring.position.set(x, 1, z); s.g.add(ring);
+    return (k) => { const h = mix(-0.5, top, k), on = smooth(0, 0.08, k) * (1 - smooth(0.9, 1, k)); uCut.value = k >= 1 ? 1e4 : s.base + h; uCutK.value = on; ring.visible = on > 0.01; ring.position.y = Math.max(1, h); ring.material.opacity = 0.9 * on; for (const o of sprites) o.visible = k > 0.97; };
+  };
+
   const MAKE = {
     async z3(s) {
       const b = await fetch(base + 'data/tooth.bin?v=1').then((r) => r.arrayBuffer()), H = new Uint32Array(b, 0, 4); let o = 16; const G = [];
       for (const i of [0, 1]) { const q = new Int16Array(b, o, H[i * 2] * 6), g = new THREE.InterleavedBuffer(q, 6), k = new THREE.BufferGeometry(); k.setAttribute('position', new THREE.InterleavedBufferAttribute(g, 3, 0, true)); k.setAttribute('normal', new THREE.InterleavedBufferAttribute(g, 3, 3, true)); G.push(k); o += q.byteLength; }
       for (const i of [0, 1]) { G[i].setIndex(new THREE.BufferAttribute(new Uint16Array(b, o, H[i * 2 + 1]), 1)); o += H[i * 2 + 1] * 2; }
-      const t = new THREE.Group(), scan = { value: 0 }, a = { value: 0 };
+      const t = new THREE.Group(), scan = { value: 0 }, a = { value: 0 }, cut = { value: 9 };
       for (const i of [0, 1]) {
-        const m = new THREE.Mesh(G[i], new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: i ? THREE.DoubleSide : THREE.FrontSide, uniforms: { scan, a, part: { value: i } },
+        const m = new THREE.Mesh(G[i], new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: i ? THREE.DoubleSide : THREE.FrontSide, uniforms: { scan, a, cut, part: { value: i } },
           vertexShader: 'varying vec3 n, e; varying float y; void main(){ n = normalMatrix * normal; vec4 q = modelViewMatrix * vec4(position, 1.); e = -q.xyz; y = position.y * 2.048; gl_Position = projectionMatrix * q; }',
-          fragmentShader: `varying vec3 n, e; varying float y; uniform float scan, a, part; void main(){
+          fragmentShader: `varying vec3 n, e; varying float y; uniform float scan, a, part, cut; void main(){ if (y > cut) discard;
             float f = 1. - abs(dot(normalize(n), normalize(e))), k = part < .5 ? .07 + .75 * pow(f, 2.1) : .16 + .7 * pow(f, 1.5), d = y - scan, b = exp(-d * d / .0016), tr = smoothstep(0., .06, d) * smoothstep(.6, 0., d);
             k += b * (part < .5 ? .75 : 1.) + tr * (part < .5 ? .08 : .3); vec3 g = mix(vec3(.30, .86, .57), vec3(.95, 1., .97), clamp(b * .8 + part * .25 + pow(f, 5.) * .5, 0., 1.)); k = min(k, 1.); gl_FragColor = vec4(mix(vec3(.004, .042, .026), g, k), a * (part < .5 ? .80 + .2 * k : k));
             #include <colorspace_fragment>
@@ -277,7 +294,12 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
       }
       const ring = new THREE.Mesh(new THREE.TorusGeometry(23, 0.22, 6, 96).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x9ff2c6, toneMapped: false, transparent: true, fog: false })); s.g.add(ring);
       t.scale.setScalar(20); s.g.add(t);
-      s.step = (k, time) => { t.visible = k > 0.01; a.value = smooth(0.05, 0.5, k); t.position.set(mix(-8, 25, smooth(.4, 1, k)), 23.5 + Math.sin(time * 0.8) * 0.7, mix(-34, 22, k)); t.rotation.y = mix(-1.9, 0.42, k) + Math.sin(time * 0.35) * 0.55; const q = (time * 0.26) % 1; scan.value = 1.2 - 2.4 * smooth(0, 0.8, q); ring.position.set(t.position.x, 23.5 + scan.value * 20, t.position.z); ring.visible = k > 0.9; ring.material.opacity = q < 0.8 ? 0.85 : 0; };
+      s.step = (k, time) => {
+        t.visible = k > 0.01; const grow = k < 1, y = 23.5 + Math.sin(time * 0.8) * 0.7; a.value = smooth(0, 0.12, k); t.position.set(25, y, 22); t.rotation.y = mix(-1.1, 0.42, smooth(0, 1, k)) + Math.sin(time * 0.35) * 0.55;
+        // пока зуб проявляется, луч идёт вместе со срезом; потом сканирует сверху вниз по кругу, начиная с паузы
+        if (grow) s.t0 = time; const q = ((time - (s.t0 || 0)) * 0.26 + 0.8) % 1; scan.value = grow ? mix(-1.12, 1.15, k) : 1.2 - 2.4 * smooth(0, 0.8, q); cut.value = grow ? scan.value : 9;
+        ring.position.set(25, Math.max(1, y + scan.value * 20), 22); ring.visible = k > 0.01; ring.material.opacity = grow ? 0.85 * smooth(0, 0.08, k) * (1 - smooth(0.9, 1, k)) : q < 0.8 ? 0.85 * smooth(0, 0.04, q) * (1 - smooth(0.74, 0.8, q)) : 0;
+      };
     },
     async law(s) {
       const gold = new THREE.MeshStandardMaterial({ color: 0xe2ac4e, metalness: 1, roughness: 0.2, envMap: env, envMapIntensity: 1.5, side: THREE.DoubleSide, emissive: 0x3a2204 }), t = new THREE.Group(), add = (p, g, x, y, z) => { const m = new THREE.Mesh(g, gold); m.position.set(x, y, z); p.add(m); return m; };
@@ -287,23 +309,18 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
       add(beam, new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[-17, 0.4], [-13, 1.7], [-6, 0.2], [0, 0.7], [6, 0.2], [13, 1.7], [17, 0.4]].map(([x, y]) => new THREE.Vector3(x, y, 0))), 80, 0.52, 10), 0, 0, 0);
       const pans = [-17, 17].map((x) => { const p = new THREE.Group(); t.add(p); for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2 + 0.5, A = new THREE.Vector3(0, 0, 0), B = new THREE.Vector3(Math.cos(a) * 7, -17, Math.sin(a) * 7), c = new THREE.CylinderGeometry(0.13, 0.13, A.distanceTo(B), 6), m = add(p, c, B.x / 2, B.y / 2, B.z / 2); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), A.clone().sub(B).normalize()); }
         add(p, L([[0, -20.6], [2.4, -20.4], [5.2, -19.3], [7, -17.2], [7.5, -16.9], [7.2, -16.7], [5.2, -18.7], [2.4, -19.8], [0, -20]]), 0, 0, 0); return { p, x }; });
-      s.g.add(t); t.scale.setScalar(1.06);
-      s.step = (k, time) => { t.visible = k > 0.01; t.position.set(mix(-8, 25, smooth(.4, 1, k)), 0, mix(-44, 20, k)); t.rotation.y = mix(1.2, -0.36, k) + Math.sin(time * 0.3) * 0.12; const r = Math.sin(time * 0.9) * 0.05 + (1 - k) * 0.12; beam.rotation.z = r; for (const { p, x } of pans) p.position.set(x * Math.cos(r), 33.9 + x * Math.sin(r), 0); };
+      s.g.add(t); t.scale.setScalar(1.06); t.position.set(25, 0, 20); const show = reveal(s, t, 43, 28, 25, 20);
+      s.step = (k, time) => { t.visible = k > 0.01; show(k); t.rotation.y = mix(0.9, -0.36, smooth(0, 1, k)) + Math.sin(time * 0.3) * 0.12; const r = Math.sin(time * 0.9) * 0.05 + (1 - k) * 0.12; beam.rotation.z = r; for (const { p, x } of pans) p.position.set(x * Math.cos(r), 33.9 + x * Math.sin(r), 0); };
     },
     async sat(s) { await car(s, './car-sat.js?v=1', { body: 'sedan', color: '#d3101f', accent: '#e42b38', plate: 'DEMO AUTO', seats: '#2a2b31', light: '#35bdff' }, -0.95); },
     async neo(s) { await car(s, './car-neo.js?v=1', { body: 'gt', color: '#5f49ea', accent: '#9b8cff', plate: 'NEO MOTORS', seats: '#d8d5e6', mirror: 0 }, -2.2); },
     async astra(s) { s.step = () => {}; },
   };
-  // машина смотрит носом в −x; из экрана выезжает носом к зрителю, потом разворачивается вполоборота
+  // машина смотрит носом в −x; стоит на помосте перед экраном и, проявляясь, доворачивается, как на витрине
   async function car(s, url, o, aim) {
-    const { buildCar } = await import(url), c = await buildCar(renderer, o), t = new THREE.Group(), K = 10.6; c.group.scale.setScalar(K); c.group.position.y = 0.1; t.add(c.group); s.g.add(t);
-    const beam = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xdfeaff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
-    c.group.visible = false;
-    s.step = (k, time) => {
-      c.group.visible = k > 0.01; const out = smooth(0, 0.62, k), turn = smooth(0.42, 1, k), z = mix(-46, 22, out);
-      t.position.set(mix(-11, 15, turn), 0, z); t.rotation.y = mix(Math.PI / 2, Math.PI / 2 + aim + Math.sin(time * 0.3) * 0.1, turn);
-      for (const w of c.wheels) w.rotation.z = -(z + turn * 14) / (c.wheelR * K);
-    };
+    const { buildCar } = await import(url), c = await buildCar(renderer, o), t = new THREE.Group(), K = 10.6; c.group.scale.setScalar(K); c.group.position.y = 0.1; t.add(c.group); t.position.set(15, 0, 22); s.g.add(t);
+    let sh = null; t.traverse((q) => { if (q.isMesh && q.geometry.type === 'PlaneGeometry') sh = q.material; }); const dark = sh ? sh.opacity : 0, show = reveal(s, t, 17.5, 30, 15, 22); c.group.visible = false;
+    s.step = (k, time) => { c.group.visible = k > 0.01; show(k); if (sh) sh.opacity = dark * smooth(0.1, 0.8, k); t.rotation.y = Math.PI / 2 + aim + Math.sin(time * 0.3) * 0.1 + (1 - smooth(0, 1, k)) * 0.9; };
   }
 
   /* ---------- вывеска клиента ---------- */
