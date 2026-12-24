@@ -45,7 +45,7 @@ p { text-wrap: pretty; }
 .btn:active { transform: scale(.97); }
 
 /* остановки */
-.js .is-3d .stop, .is-3d .stop { height: 170vh; height: 170svh; }
+.js .is-3d .stop, .is-3d .stop { height: 124vh; height: 124svh; }
 .stop { position: relative; }
 .stop__in { position: sticky; top: 0; min-height: 100vh; min-height: 100svh; display: flex; align-items: center; padding: 92px var(--pad) 40px; }
 .panel { position: relative; width: min(100%, 29rem); }

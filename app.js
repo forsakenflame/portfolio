@@ -11,7 +11,7 @@ let city = null, marks = [], shown = -1, vh = innerHeight;
 const measure = () => {
   vh = innerHeight; const y = scrollY;
   marks = stops.map(({ el, p }) => { const r = el.getBoundingClientRect(), top = r.top + y; return { p, a: top, b: Math.max(top, top + r.height - vh) }; });
-  const h = marks.find((m) => m.p === 6); h.a -= vh * 0.45; h.b = Math.max(h.a + 1, h.b - vh * 0.1);
+  const h = marks.find((m) => m.p === 6); h.a -= vh * 0.45; h.b = Math.max(h.a + vh * 0.48, h.b - vh * 0.1);
 };
 const where = () => {
   const y = scrollY, D = 0.045; let i = 0; while (i < marks.length - 1 && y >= marks[i + 1].a) i++;
@@ -27,19 +27,39 @@ const show = (p) => {
   stops.forEach((s, j) => { if (s.panel) { s.el.classList.toggle('is-on', j === near); s.panel.inert = j !== near; } });
   if (near >= 0) links.forEach((a) => { const on = +a.dataset.p === stops[near].p; a.classList.toggle('is-on', on); if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
 };
-const onScroll = () => { if (city) city.fly(where()); };
+const onScroll = () => { if (city) city.fly(where()); land(); };
+/* каждый свайп — целый перелёт: если прокрутка замерла на полпути, страница сама мягко доезжает до раздела, и огонёк садится */
+let idle = 0, lastY = scrollY, way = 1, finger = false;
+const settle = () => {
+  if (!city || calm || finger || gliding || root.classList.contains('is-menu')) return;
+  const y = scrollY; let i = 0; while (i < marks.length - 1 && y >= marks[i + 1].a) i++;
+  const m = marks[i], n = marks[i + 1]; if (!n || y <= m.b + 2 || y >= n.a - 2) return;
+  const t = (y - m.b) / (n.a - m.b), on = way > 0 ? t > 0.04 : t > 0.96, rest = (k) => (k.b - k.a) * 0.18;
+  glideTo(on ? n.a + (n.p === 6 ? vh * 0.45 : n.p === 7 ? n.b - n.a : rest(n)) : m.p === 6 ? m.b : m.p === 0 ? m.b - Math.min(m.b, vh * 0.3) : m.b - rest(m));
+};
+const land = () => { const y = scrollY; if (Math.abs(y - lastY) > 0.5) way = Math.sign(y - lastY); lastY = y; clearTimeout(idle); idle = setTimeout(settle, 150); };
+addEventListener('touchstart', () => { finger = true; }, { passive: true });
+for (const e of ['touchend', 'touchcancel']) addEventListener(e, (q) => { finger = q.touches.length > 0; if (!finger) land(); }, { passive: true });
 
 /* ---------- плавный переход к разделу ---------- */
-let glide = 0;
+let glide = 0, gliding = false;
+const stopGlide = () => { cancelAnimationFrame(glide); gliding = false; };
+const glideTo = (to, done) => {
+  stopGlide(); const from = scrollY, d = to - from, t0 = performance.now(), ms = calm ? 0 : clamp(700 + Math.abs(d) * 0.18, 900, 1900); let put = from; gliding = true;
+  const step = (now) => {
+    if (Math.abs(scrollY - put) > 6) { gliding = false; land(); return; }   // человек сам взялся за прокрутку: не спорим
+    const k = ms ? clamp((now - t0) / ms) : 1, e = k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2; scrollTo(0, from + d * e); put = scrollY; if (k < 1) glide = requestAnimationFrame(step); else { gliding = false; if (done) done(); }
+  };
+  glide = requestAnimationFrame(step);
+};
 const go = (id, focus) => {
   const el = document.getElementById(id); if (!el) return;
   const t = id === 'works' ? $('#z3') : el, m = marks[stops.findIndex((s) => s.el === t)];
   const to = !root.classList.contains('is-3d') || !m ? t.getBoundingClientRect().top + scrollY - (t.id === 'start' ? 0 : 70) : m.p === 6 ? t.getBoundingClientRect().top + scrollY : m.p === 0 ? 0 : (m.a + m.b) / 2;
-  cancelAnimationFrame(glide); const from = scrollY, d = to - from, t0 = performance.now(), ms = calm ? 0 : clamp(700 + Math.abs(d) * 0.18, 900, 1900);
-  const step = (now) => { const k = ms ? clamp((now - t0) / ms) : 1, e = k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2; scrollTo(0, from + d * e); if (k < 1) glide = requestAnimationFrame(step); else if (focus) { t.setAttribute('tabindex', '-1'); t.focus({ preventScroll: true }); } };
-  glide = requestAnimationFrame(step);
+  glideTo(to, focus && (() => { t.setAttribute('tabindex', '-1'); t.focus({ preventScroll: true }); }));
 };
-for (const e of ['wheel', 'touchstart']) addEventListener(e, () => cancelAnimationFrame(glide), { passive: true });
+for (const e of ['wheel', 'touchstart']) addEventListener(e, stopGlide, { passive: true });
+addEventListener('keydown', (e) => { if (/^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(e.key)) stopGlide(); });
 document.addEventListener('click', (e) => { const a = e.target.closest('a[href^="#"]'); if (!a) return; e.preventDefault(); menu(false); go(a.hash.slice(1), e.detail === 0); });
 
 /* ---------- меню на телефоне ---------- */
@@ -78,7 +98,7 @@ history.scrollRestoration = 'manual';
     const t = document.createElement('canvas').getContext('webgl2'); if (!t) throw new Error('webgl'); t.getExtension('WEBGL_lose_context')?.loseContext();
     root.classList.add('is-3d'); measure(); show(where());
     const font = document.fonts ? Promise.race([document.fonts.load('800 100px "Alumni Sans"', 'ВАШЕ ДЕЛО'), new Promise((r) => setTimeout(r, 3000))]).catch(() => {}) : 0;
-    const { createCity } = await import('./city.js?v=6');
+    const { createCity } = await import('./city.js?v=7');
     city = await createCity($('#city'), { calm, onFrame: show, onLost: plain });
     window.__city = city; measure(); city.fly(where(), true); city.start(); if (font) font.then(paint);
     requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add('is-ready')));
