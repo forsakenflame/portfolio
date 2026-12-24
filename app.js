@@ -149,7 +149,7 @@ history.scrollRestoration = 'manual';
     const t = document.createElement('canvas').getContext('webgl2'); if (!t) throw new Error('webgl'); t.getExtension('WEBGL_lose_context')?.loseContext();
     root.classList.add('is-3d'); measure(); show(where());
     const font = document.fonts ? Promise.race([document.fonts.load('800 100px "Alumni Sans"', 'ВАШ БИЗНЕС'), new Promise((r) => setTimeout(r, 3000))]).catch(() => {}) : 0;
-    const { createCity } = await import('./city.js?v=12');
+    const { createCity } = await import('./city.js?v=13');
     city = await createCity($('#city'), { calm, onFrame: (p) => { show(p); if (p >= 0 && !leap) root.classList.remove('is-jump'); }, onLost: plain });
     window.__city = city; measure(); city.fly(where(), true); city.start(); if (font) font.then(paint);
     requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add('is-ready')));

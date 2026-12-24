@@ -4,7 +4,7 @@
    Страница (app.js) только говорит «лети к p», всё движение считается здесь. */
 import * as THREE from 'three';
 import { LANDMARKS, makePalette } from './landmarks.js?v=5';
-import { createComet, createFlame, NOISE } from './comet.js?v=5';
+import { createComet, createFlame, NOISE } from './comet.js?v=6';
 import { buildAkorda, buildPyramid } from './palaces.js?v=5';
 import { buildBaiterek } from './baiterek.js?v=3';
 import { unpack } from './car-pack.js?v=1';
@@ -441,6 +441,7 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
     const yaw = psi + Math.PI + mix(a.off, b.off, q) * (1 - w), rise = Math.atan2(e[1] - y, rho), pitch = mix(mix(A.a[1], B.a[1], q), Math.max(rise * 0.45 - 0.1, rise - half * (0.74 - 2 * sy)), w);
     return { e, v: [x, y, z, x + Math.sin(yaw) * Math.cos(pitch) * 200, y + Math.sin(pitch) * 200, z + Math.cos(yaw) * Math.cos(pitch) * 200, sx, sy], view: { c: [x, y, z], a: [yaw, pitch], sx, sy } };
   };
+  const phase = [], whirl = [];
   const launch = (from, j, more) => {
     const B = nodes[j], dx = B.e[0] - from.e[0], dz = B.e[2] - from.e[2], L = Math.hypot(dx, dz), a = arm(from).psi, b = arm(B).psi, back = Math.atan2(-dx, -dz);
     leg = { j, u: 0, A: from, L, top: clamp(L * 0.125, 170, 430), far: clamp(L * 0.19, 380, 900), T: clamp(1.5 + L / 9000, 1.6, 2), ...more };
@@ -451,6 +452,7 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
       if (n < best) { best = n; pick = leg.turn; }
     }
     leg.turn = pick;
+    const src = whirl.findIndex((k, i) => k > 0.9 && i !== j && spin[i]); if (L < 150 && src >= 0 && spin[j]) { const S = spin[src], bear = (q) => Math.atan2(q.dir[0], q.dir[1]); leg.loop = S; leg.top = 60; phase[j] = (phase[src] ?? src) - bear(S) + bear(spin[j]); }
   };
 
   /* ---------- кадр ---------- */
@@ -458,16 +460,18 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
   const need = (s) => { if (loadd[s.id]) return loadd[s.id]; return (loadd[s.id] = (async () => { const [a, b] = await Promise.all([tex(`${base}img/${s.id}-0.webp?v=2`), tex(`${base}img/${s.id}-1.webp?v=2`)]); s.uT.a.value = a; s.uT.b.value = b || a; s.tex = !!a; await MAKE[s.id](s).catch((e) => { console.warn('city:', s.id, e); s.step = s.step || (() => {}); }); await heat(s); s.ready = true; })()); };
   const E = new THREE.Vector3();
   let base0 = null, heading = 1, resting = true, since = 9, born = null;   // born — когда выстрелили при открытии (null: ещё нет)
-  let hopTo = null; const phase = [], whirl = [];                                         // насколько огонёк сейчас кружит у каждой остановки
+  let hopTo = null;                                         // whirl — насколько огонёк сейчас кружит у каждой остановки
   const GUN = V(-1168, 1512, 3), INTRO = 1.9;
   const frame = (dt) => {
-    if (Math.abs(vel) > 0.02) heading = mix(heading, Math.sign(vel), 1 - Math.exp(-dt * 5)); const go = leg && ride(leg.u), e = go ? go.e : embers(cur, heading), o = [0, 0, 0]; let near = 9;
+    if (Math.abs(vel) > 0.02) heading = mix(heading, Math.sign(vel), 1 - Math.exp(-dt * 5)); const go = leg && ride(leg.u), e = go ? go.e : embers(cur, heading), o = [0, 0, 0], loop = leg && leg.loop; let near = 9;
     if (!calm) for (const [i, q] of spin.entries()) { if (!q) continue; const c = nodes[i].e, by = 1 - smooth(80, 520, Math.hypot(e[0] - c[0], e[2] - c[2])); near = Math.min(near, Math.abs(cur - i));
       const k = whirl[i] = leg ? Math.min(1, (leg.orb[i] || 0) * (1 - smooth(0, 0.35, leg.u)) + (i === leg.j ? by * smooth(0.45, 0.85, leg.u) : 0)) : Math.abs(cur - i) < 1 ? by : 0;
       // подлетает: круг начнётся в ту сторону, куда огонёк уже летит, — без разворота на месте
-      if (k < 0.04 && base0) { const x = c[0] - base0[0], z = c[2] - base0[2], [dx, dn] = q.dir; if (Math.hypot(x, z) > 30) phase[i] = Math.atan2(-q.a * (x * dn + z * dx), q.b * (x * dx - z * dn)) - 1.15 * (time + 0.8 * (leg ? leg.T * (1 - leg.u) : hopTo ? hopTo.T * (1 - hopTo.t) : 0.4)); }
-      if (!k) continue; 
-      const t = time * 1.15 + (phase[i] ?? i), u = Math.cos(t) * q.a * k, w = Math.sin(t) * q.b * k, [dx, dn] = q.dir; o[0] += dn * u + dx * w; o[2] += dx * u - dn * w; o[1] += Math.sin(t + 0.25) * q.h * k; }
+      if (k < 0.04 && base0 && !loop) { const x = c[0] - base0[0], z = c[2] - base0[2], [dx, dn] = q.dir; if (Math.hypot(x, z) > 30) phase[i] = Math.atan2(-q.a * (x * dn + z * dx), q.b * (x * dx - z * dn)) - 1.15 * (time + 0.8 * (leg ? leg.T * (1 - leg.u) : hopTo ? hopTo.T * (1 - hopTo.t) : 0.4)); }
+      if (loop && i !== leg.j) { whirl[i] = 0; continue; } if (!k && !loop) continue;
+      // обе остановки у Байтерека: не взлёт свечой и сразу вниз, а виток спирали вокруг башни
+      const K = loop ? mix(loop.a / q.a, 1, smooth(0, 1, leg.u)) * (1 + 0.45 * Math.sin(Math.PI * leg.u)) : k; if (loop) whirl[i] = Math.min(1, K);
+      const t = time * 1.15 + (phase[i] ?? i) + (loop ? 6.2832 * smooth(0, 1, leg.u) : 0), u = Math.cos(t) * q.a * K, w = Math.sin(t) * q.b * K, [dx, dn] = q.dir; o[0] += dn * u + dx * w; o[2] += dx * u - dn * w; o[1] += Math.sin(t + 0.25) * (loop ? mix(loop.h, q.h, smooth(0, 1, leg.u)) : q.h * k); }
     const g = smooth(0.04, 0.13, near), v = go ? go.v : path(cur, [e[0] + o[0] * g, e[1] + o[1] * g, e[2] + o[2] * g], heading); if (go) view = go.view; base0 = e;
     const drift = calm ? 0 : 1; cam.position.set(v[0] + Math.sin(time * 0.21) * 3 * drift, v[1] + Math.sin(time * 0.33) * 1.2 * drift, v[2] + Math.cos(time * 0.17) * 3 * drift); cam.lookAt(v[3], v[4], v[5]);
     cam.setViewOffset(W, H, -v[6] * W, v[7] * H, W, H); cam.updateMatrixWorld();
@@ -484,7 +488,7 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
     U.uGrid.value = smooth(-0.28, 0, da) * (1 - smooth(0.12, 0.4, da));
     sky.position.copy(cam.position); scene.fog.color.setRGB(mix(0.03, 0.17, U.uDawn.value), mix(0.03, 0.14, U.uDawn.value), mix(0.055, 0.2, U.uDawn.value), THREE.LinearSRGBColorSpace);
     const dist = E.distanceTo(cam.position), pulse = 1 + 0.06 * Math.sin(time * 7) + 0.04 * Math.sin(time * 13);
-    if (calm) { fire.position.copy(E); fire.scale.setScalar(clamp(dist * 0.06, 11, 60) * (tall ? 0.8 : 1)); U.uEmberI.value = 1; }
+    if (calm) { fire.position.copy(E); fire.scale.setScalar(clamp(dist * 0.06, 11, 60) * (tall ? 0.8 : 1) * 0.53); U.uEmberI.value = 1; }
     else {
       // за шаром Байтерека сияние гаснет, а не просвечивает насквозь
       const tx = -1009 - cam.position.x, tz = -1474 - cam.position.z, ex = E.x - cam.position.x, ez = E.z - cam.position.z, el = Math.hypot(ex, ez), dim = el > Math.hypot(tx, tz) && Math.hypot(E.x + 1009, E.z + 1474) < 60 ? 0.3 + 0.7 * smooth(5, 14, Math.abs(tx * ez - tz * ex) / el) : 1;
