@@ -89,6 +89,8 @@ p { text-wrap: pretty; }
 /* как работаю */
 .how { position: relative; padding: clamp(90px, 12vh, 130px) var(--pad); }
 .is-3d .how { margin: 60vh 0 50vh; }
+.is-3d .how__in, .is-3d .foot { transition: opacity .3s ease-out; }
+.is-jump .how__in, .is-jump .foot { opacity: 0; }
 .how__in { max-width: 1180px; margin: 0 auto; padding: clamp(28px, 4.6vw, 64px); background: #0a0f1cf0; border-radius: var(--r); box-shadow: inset 0 1px 0 #ffffff1f, 0 40px 90px -30px #000c; }
 .steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px; margin-top: 40px; padding: 0; list-style: none; counter-reset: s; }
 .steps li { position: relative; padding-top: 30px; counter-increment: s; }

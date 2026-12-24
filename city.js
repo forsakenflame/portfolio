@@ -348,7 +348,7 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
   fire.visible = calm; const comet = calm ? null : createComet({ scene, U, glowTex, small });
 
   /* ---------- маршрут камеры ---------- */
-  let W = 1, H = 1, path, embers, nodes = [], tall = false; const spin = [];   // spin: как огонёк кружит на остановке — полуоси, качание по высоте, куда смотрит сцена
+  let W = 1, H = 1, path, embers, nodes = [], tall = false, leg = null, view = null; const spin = [];   // spin: как огонёк кружит на остановке — полуоси, качание по высоте, куда смотрит сцена
   const plan = () => {
     tall = W / H < 0.8; const low = H < 480, far = tall ? clamp(0.86 / (W / H), 1, 2.1) : clamp(1.55 / (W / H), 1, 1.5) * (low ? 1.12 : 1);
     const N = [], node = (p, pos, look, sx, sy, fire) => { N[p] = { c: pos.toArray(), l: look.toArray(), sx, sy, e: fire.toArray() }; };
@@ -378,22 +378,51 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
       const rest = mix(A.a[1], B.a[1], e); let pitch = mix(rest, Math.max(up * 0.45 - 0.1, up - half * (0.74 - 2 * sy)), w);
       const high = 0.5 - sy - Math.tan(clamp(up - pitch, -1.35, 1.35)) / Math.tan(half) / 2; if (high < 0.16) pitch = up - Math.atan((0.5 - sy - 0.16 + 0.045 * (1 - Math.exp((high - 0.16) / 0.045))) * 2 * Math.tan(half));
       else if (high > 0.68) pitch = up + Math.atan((0.68 + 0.12 * (1 - Math.exp((0.68 - high) / 0.12)) - 0.5 + sy) * 2 * Math.tan(half));
+      view = { c: [x, y, z], a: [yaw, pitch], sx, sy };
       return [x, y, z, x + Math.sin(yaw) * Math.cos(pitch) * 200, y + Math.sin(pitch) * 200, z + Math.cos(yaw) * Math.cos(pitch) * 200, sx, sy];
     };
   };
   const full = Math.min(devicePixelRatio || 1, small ? 1.6 : 1.75); let dpr = full, before = 0, settled = full <= 0.85;
   const resize = () => { W = canvas.clientWidth || innerWidth; H = canvas.clientHeight || innerHeight; renderer.setPixelRatio(dpr); renderer.setSize(W, H, false); cam.aspect = W / H; plan(); U.uPx.value = H * dpr / (2 * Math.tan(cam.fov * Math.PI / 360)); };
 
+  /* ---------- прямой перелёт по нажатию в меню ----------
+     Из любого места сразу к выбранной остановке, мимо остальных. Огонёк летит дугой, камера привязана к нему и плавно огибает его:
+     от того, как смотрела на старте, — за спину огоньку — к тому, как смотрит на финише. */
+  const wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x)), ROOFS = [[-1337, 1647, 34, 71], [-1161, 1668, 30, 36], [-1297, 1738, 34, 87]], TALL = [[-1194, 774, 95, 335], [-1009, 1474, 55, 112]];
+  const arm = (n) => { const dx = n.c[0] - n.e[0], dz = n.c[2] - n.e[2], psi = Math.atan2(dx, dz); return { psi, rho: Math.hypot(dx, dz), dy: n.c[1] - n.e[1], off: wrap(n.a[0] - psi - Math.PI) }; };
+  const ride = (u) => {
+    const { A, L, top, turn } = leg, B = nodes[leg.j], a = arm(A), b = arm(B), s = smooth(0, 0.96, u), h = 4 * s * (1 - s), m = (k) => mix(A.e[k], B.e[k], s);
+    const e = [m(0), m(1) + top * h, m(2)], q = smooth(0, 1, u), psi = a.psi + turn[0] * smooth(0, 0.6, u) + turn[1] * smooth(0.4, 1, u), rho = mix(mix(a.rho, b.rho, q), leg.far, h);
+    const x = e[0] + Math.sin(psi) * rho, z = e[2] + Math.cos(psi) * rho; let y = e[1] + mix(mix(a.dy, b.dy, q), -top * 0.42, h), up = 0;
+    for (const [ox, on, or, oh] of ROOFS) up = Math.max(up, (oh + 14 - y) * (1 - smooth(or + 14, or + 110, Math.hypot(x - ox, z + on))) * smooth(0, 0.1, u) * (1 - smooth(0.95, 1, u))); y += up;
+    const w = smooth(0.02, 0.3, u) * (1 - smooth(0.7, 0.98, u)), sx = mix(mix(A.sx, B.sx, q), tall ? 0 : 0.1, w), sy = mix(mix(A.sy, B.sy, q), tall ? 0.12 : 0, w), half = cam.fov * Math.PI / 360;
+    const yaw = psi + Math.PI + mix(a.off, b.off, q) * (1 - w), rise = Math.atan2(e[1] - y, rho), pitch = mix(mix(A.a[1], B.a[1], q), Math.max(rise * 0.45 - 0.1, rise - half * (0.74 - 2 * sy)), w);
+    return { e, v: [x, y, z, x + Math.sin(yaw) * Math.cos(pitch) * 200, y + Math.sin(pitch) * 200, z + Math.cos(yaw) * Math.cos(pitch) * 200, sx, sy], view: { c: [x, y, z], a: [yaw, pitch], sx, sy } };
+  };
+  const launch = (from, j, more) => {
+    const B = nodes[j], dx = B.e[0] - from.e[0], dz = B.e[2] - from.e[2], L = Math.hypot(dx, dz), a = arm(from).psi, b = arm(B).psi, back = Math.atan2(-dx, -dz);
+    leg = { j, u: 0, A: from, L, top: clamp(L * 0.125, 170, 430), far: clamp(L * 0.19, 380, 900), T: clamp(1.9 + L / 4500, 2.1, 3.3), ...more };
+    // с какого бока огибать, чтобы не задеть Байтерек и высотку
+    let best = 1e9, pick; for (const o of [0.3, -0.3, 0.6, -0.6, 0, 0.95, -0.95, 1.3, -1.3]) {
+      const d = L < 150 ? wrap(b - a) / 2 + (Math.abs(o) > 0.3 ? o : 0) : wrap(back + o - a); leg.turn = [d, wrap(b - a - d)]; let n = Math.abs(leg.turn[0]) * 0.2 + Math.abs(leg.turn[1]) * 0.2 + Math.abs(o) * 0.1;
+      for (let u = 0; u <= 1; u += 0.02) { const [x, y, z] = ride(u).v; for (const [ox, on, or, oh] of TALL) if (y < oh && Math.hypot(x - ox, z + on) < or) n += 10; }
+      if (n < best) { best = n; pick = leg.turn; }
+    }
+    leg.turn = pick;
+  };
+
   /* ---------- кадр ---------- */
-  let armed = 0, vel = 0, cur = 0, aim = 0, raf = 0, last = 0, time = 0, dead = false, seen = true, slow = 0, frames = 0; const loadd = {};
+  let signD = -9, armed = 0, vel = 0, cur = 0, aim = 0, raf = 0, last = 0, time = 0, dead = false, seen = true, slow = 0, frames = 0; const loadd = {};
   const need = (s) => { if (loadd[s.id]) return loadd[s.id]; return (loadd[s.id] = (async () => { const [a, b] = await Promise.all([tex(`${base}img/${s.id}-0.webp?v=2`), tex(`${base}img/${s.id}-1.webp?v=2`)]); s.uT.a.value = a; s.uT.b.value = b || a; s.tex = !!a; await MAKE[s.id](s).catch((e) => { console.warn('city:', s.id, e); s.step = s.step || (() => {}); }); s.ready = true; })()); };
   const E = new THREE.Vector3();
-  let heading = 1, resting = true, since = 9, born = null;   // born — когда выстрелили при открытии (null: ещё нет)
+  let base0 = null, heading = 1, resting = true, since = 9, born = null;   // born — когда выстрелили при открытии (null: ещё нет)
+  const whirl = [];                                           // насколько огонёк сейчас кружит у каждой остановки
   const GUN = V(-1168, 1512, 3), INTRO = 1.9;
   const frame = (dt) => {
-    if (Math.abs(vel) > 0.02) heading = mix(heading, Math.sign(vel), 1 - Math.exp(-dt * 5)); const e = embers(cur, heading), o = [0, 0, 0]; let near = 9;
-    if (!calm) for (const [i, q] of spin.entries()) { if (!q) continue; near = Math.min(near, Math.abs(cur - i)); const c = nodes[i].e, k = Math.abs(cur - i) < 1 ? 1 - smooth(80, 520, Math.hypot(e[0] - c[0], e[2] - c[2])) : 0; if (!k) continue; const t = time * 1.15 + i, u = Math.cos(t) * q.a * k, w = Math.sin(t) * q.b * k, [dx, dn] = q.dir; o[0] += dn * u + dx * w; o[2] += dx * u - dn * w; o[1] += Math.sin(t + 0.25) * q.h * k; }
-    const g = smooth(0.04, 0.13, near), v = path(cur, [e[0] + o[0] * g, e[1] + o[1] * g, e[2] + o[2] * g], heading);
+    if (Math.abs(vel) > 0.02) heading = mix(heading, Math.sign(vel), 1 - Math.exp(-dt * 5)); const go = leg && ride(leg.u), e = go ? go.e : embers(cur, heading), o = [0, 0, 0]; let near = 9;
+    if (!calm) for (const [i, q] of spin.entries()) { if (!q) continue; const c = nodes[i].e, by = 1 - smooth(80, 520, Math.hypot(e[0] - c[0], e[2] - c[2])); near = Math.min(near, Math.abs(cur - i));
+      const k = whirl[i] = leg ? Math.min(1, (leg.orb[i] || 0) * (1 - smooth(0, 0.35, leg.u)) + (i === leg.j ? by * smooth(0.45, 0.85, leg.u) : 0)) : Math.abs(cur - i) < 1 ? by : 0; if (!k) continue; const t = time * 1.15 + i, u = Math.cos(t) * q.a * k, w = Math.sin(t) * q.b * k, [dx, dn] = q.dir; o[0] += dn * u + dx * w; o[2] += dx * u - dn * w; o[1] += Math.sin(t + 0.25) * q.h * k; }
+    const g = smooth(0.04, 0.13, near), v = go ? go.v : path(cur, [e[0] + o[0] * g, e[1] + o[1] * g, e[2] + o[2] * g], heading); if (go) view = go.view; base0 = e;
     const drift = calm ? 0 : 1; cam.position.set(v[0] + Math.sin(time * 0.21) * 3 * drift, v[1] + Math.sin(time * 0.33) * 1.2 * drift, v[2] + Math.cos(time * 0.17) * 3 * drift); cam.lookAt(v[3], v[4], v[5]);
     cam.setViewOffset(W, H, -v[6] * W, v[7] * H, W, H); cam.updateMatrixWorld();
     E.set(e[0] + o[0], e[1] + o[1] + (calm ? 0 : Math.sin(time * 1.1) * 1.2), e[2] + o[2]);
@@ -402,10 +431,11 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
     // в перелёте чуть покачивается, чтобы шлейф не прятался за головой; дуга при этом остаётся чистой
     const rush = calm ? 0 : clamp(Math.abs(vel) / 0.6); if (rush > 0.01) { const q = cam.position.distanceTo(E) * 0.022 * rush, a = Math.atan2(v[3] - v[0], v[5] - v[2]) + Math.PI / 2; E.x += Math.sin(a) * Math.cos(time * 3.4) * q; E.z += Math.cos(a) * Math.cos(time * 3.4) * q; E.y += Math.sin(time * 3.4) * q * 0.55; }
     // первый выстрел: с бульвара свечой вверх и на круг у Байтерека
-    let hidden = 0; if (!calm && cur < 0.2) { const t = born === null ? 0 : clamp((time - born) / INTRO), k = 1 - (1 - t) ** 2.6; if (born === null) hidden = 1; if (t < 1) { const y = mix(GUN.y, E.y, k) + Math.sin(Math.PI * Math.min(1, k * 1.02)) * 34; E.lerpVectors(GUN, E, k); E.y = Math.max(3, y); } }
+    let hidden = 0; if (!calm && (leg ? leg.first || (leg.j === 0 && leg.u > 0.8) : cur < 0.2)) { const t = born === null ? 0 : clamp((time - born) / INTRO), k = 1 - (1 - t) ** 2.6; if (born === null) hidden = 1; if (t < 1) { const y = mix(GUN.y, E.y, k) + Math.sin(Math.PI * Math.min(1, k * 1.02)) * 34; E.lerpVectors(GUN, E, k); E.y = Math.max(3, y); } }
     U.uEmber.value.copy(E);
     U.uLit.value = calm ? cur + 0.35 : cur + 0.1; U.uDawn.value = smooth(5.1, 7, cur) * 0.92; U.uTime.value = time;
-    U.uGrid.value = smooth(2.72, 3.0, cur) * (1 - smooth(3.12, 3.4, cur));
+    const from = (p) => leg ? (p === leg.j ? (leg.d[p] === undefined ? leg.u - 1 : mix(leg.d[p], 0, leg.u)) : leg.d[p] === undefined ? 9 : leg.d[p] + (leg.d[p] < -0.06 ? -leg.u : leg.u)) : cur - p, da = from(3);
+    U.uGrid.value = smooth(-0.28, 0, da) * (1 - smooth(0.12, 0.4, da));
     sky.position.copy(cam.position); scene.fog.color.setRGB(mix(0.03, 0.17, U.uDawn.value), mix(0.03, 0.14, U.uDawn.value), mix(0.055, 0.2, U.uDawn.value), THREE.LinearSRGBColorSpace);
     const dist = E.distanceTo(cam.position), pulse = 1 + 0.06 * Math.sin(time * 7) + 0.04 * Math.sin(time * 13);
     if (calm) { fire.position.copy(E); fire.scale.setScalar(clamp(dist * 0.06, 11, 60) * (tall ? 0.8 : 1)); U.uEmberI.value = 1; }
@@ -414,22 +444,25 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
       const tx = -1009 - cam.position.x, tz = -1474 - cam.position.z, ex = E.x - cam.position.x, ez = E.z - cam.position.z, el = Math.hypot(ex, ez), dim = el > Math.hypot(tx, tz) && Math.hypot(E.x + 1009, E.z + 1474) < 60 ? 0.3 + 0.7 * smooth(5, 14, Math.abs(tx * ez - tz * ex) / el) : 1;
       comet.move(E, dist, dt, time, { hidden, dim, rush }); since += dt;
       // выстрел, когда срывается с места, и салют, когда прилетел
-      const off = Math.abs(cur - Math.round(cur)); if (resting && off > 0.055) { resting = false; if (since > 0.7) { comet.boom(1); since = 0; } } else if (!resting && off < 0.03 && Math.abs(vel) < 0.12) { resting = true; if (since > 0.7) { comet.boom(0.6); since = 0; } }
+      const off = leg ? Math.min(leg.u, 1 - leg.u) : Math.abs(cur - Math.round(cur)); if (resting && off > (leg ? 0.01 : 0.055) && !(leg && leg.u > 0.5)) { resting = false; if (since > 0.7) { comet.boom(1); since = 0; } } else if (!resting && off < 0.03 && (leg ? leg.u > 0.5 : Math.abs(vel) < 0.12)) { resting = true; if (since > 0.7) { comet.boom(0.6); since = 0; } }
       if (born === null && armed && time > armed) { born = time; comet.cold(); comet.boom(1); since = 0; }
       U.uEmberI.value = (1 - hidden) * pulse * 1.15 + comet.flash * 4.5;
     }
 
     for (const s of STOPS) {
-      const d = cur - s.p, vis = Math.abs(d) < 0.62; if (Math.abs(d) < 1.15) need(s); s.g.visible = vis; if (!vis) continue;
+      const d = s.d = from(s.p), vis = Math.abs(d) < 0.62; if (Math.abs(d) < 1.15) need(s); s.g.visible = vis; if (!vis) continue;
       const k = d < 0 ? smooth(-0.36, -0.03, d) : 1 - 0 * d, o = d < 0 ? smooth(-0.55, -0.3, d) : 1; s.uT.o.value = s.tex ? mix(s.uT.o.value, o, 1 - Math.exp(-dt * 6)) : 0; s.halo.material.opacity = 0.3 * s.uT.o.value;
       if (s.ready) { s.kk = s.kk === undefined ? 0 : s.kk; s.kk += clamp(k - s.kk, -dt * 1.3, dt * 1.3); if (s.step) s.step(calm ? 1 : s.kk, calm ? 0 : time); }
       if (Math.abs(d) < 0.3) { s.slideT += dt; if (s.slideT > 4.2) { s.slideT = 0; s.slide = 1 - s.slide; } } s.uT.u1.value = clamp(s.uT.u1.value + (s.slide ? dt : -dt) / 0.9); s.uT.k.value = smooth(0, 1, s.uT.u1.value);
     }
-    sign.g.visible = cur > 5.6; if (sign.g.visible) sign.step(smooth(6.72, 6.95, cur), dt, time);
-    renderer.render(scene, cam); if (onFrame) onFrame(cur, dt);
+    const ds = signD = from(7); sign.g.visible = leg ? Math.abs(ds) < 0.7 || leg.j === 6 : cur > 5.6; if (sign.g.visible) sign.step(ds > 0 ? 1 - smooth(0.05, 0.28, ds) : smooth(-0.28, -0.05, ds), dt, time);
+    renderer.render(scene, cam); if (onFrame) onFrame(leg ? (leg.u > 0.7 ? leg.j : -9) : cur, dt);
   };
   const advance = (dt) => {   // плавный разгон и остановка; дальний перелёт из меню — быстрее обычного
-    if (calm) cur = aim; else { const d = aim - cur, top = Math.max(0.52, Math.abs(d) * 1.4); vel = mix(vel, clamp(d * 3.4, -top, top), 1 - Math.exp(-dt * 7)); cur += vel * dt; if (Math.abs(d) < 1e-4 && Math.abs(vel) < 1e-3) { cur = aim; vel = 0; } }
+    if (calm) cur = aim; else if (leg) {
+      leg.u = Math.min(1, leg.u + dt / leg.T); cur = mix(leg.p0, leg.j, smooth(0, 1, leg.u)); vel = 0.6 * Math.sin(Math.PI * leg.u); heading = 1;
+      if (leg.u >= 1) { frame(dt); cur = leg.j; vel = 0; leg = null; return; }
+    } else { const d = aim - cur, top = Math.max(0.52, Math.abs(d) * 1.4); vel = mix(vel, clamp(d * 3.4, -top, top), 1 - Math.exp(-dt * 7)); cur += vel * dt; if (Math.abs(d) < 1e-4 && Math.abs(vel) < 1e-3) { cur = aim; vel = 0; } }
     frame(dt);
   };
   const tick = (now) => {
@@ -455,14 +488,23 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
   if (renderer.getContext().isContextLost()) throw new Error('webgl');
 
   return {
-    fly(p, now) { aim = clamp(p, 0, 7); if (now) { cur = aim; vel = 0; if (comet) comet.cold(); } },
+    fly(p, now) { aim = clamp(p, 0, 7); if (now) { leg = null; cur = aim; vel = 0; if (comet) comet.cold(); } },
+    // прямой перелёт к остановке j одной дугой; можно позвать и посреди другого перелёта
+    jump(j) {
+      if (calm || !view || (leg && leg.j === j)) return;
+      const d = {}; for (const s of STOPS) if (Math.abs(s.d) < 0.62) d[s.p] = s.d; if (Math.abs(signD) < 0.62) d[7] = signD;
+      const s = STOPS.find((q) => q.p === j); if (s) need(s);
+      launch({ ...view, e: [...base0] }, j, { p0: cur, first: leg ? leg.first && leg.u < 0.5 : cur < 0.2, orb: [...whirl], d });
+      aim = j; resting = true;
+    },
+    get flying() { return !!leg; },
     // модели и экраны готовим заранее, пока человек читает первый экран: тогда в полёте нет рывков
     async warm() { for (const s of STOPS) { if (dead) return; await need(s); const v = s.g.visible; s.g.visible = true; if (renderer.compileAsync) await renderer.compileAsync(s.g, cam, scene).catch(() => {}); s.g.visible = v; await breath(); } },
     start() { armed = time + 0.5; wake(); }, resize, sign: (t, face) => sign.draw(t, face),
     pause(x) { seen = !x; if (x) { cancelAnimationFrame(raf); raf = 0; } else wake(); },
     get p() { return cur; },
     // для проверки и снимков: поставить камеру и дождаться моделей
-    async shot(p, way = 1) { this.pause(true); await Promise.all(STOPS.filter((s) => Math.abs(p - s.p) < 1.15).map(need)); cur = aim = p; vel = 0; heading = way; born = time - 9; resting = true; if (comet) comet.cold(); for (const s of STOPS) { s.kk = 1; s.uT.o.value = 1; } for (let i = 0; i < 30; i++) { time += 0.05; frame(0.05); } },
+    async shot(p, way = 1) { this.pause(true); await Promise.all(STOPS.filter((s) => Math.abs(p - s.p) < 1.15).map(need)); leg = null; cur = aim = p; vel = 0; heading = way; born = time - 9; resting = true; if (comet) comet.cold(); for (const s of STOPS) { s.kk = 1; s.uT.o.value = 1; } for (let i = 0; i < 30; i++) { time += 0.05; frame(0.05); } },
     info: () => ({ dpr, W, H, calls: renderer.info.render.calls, tris: renderer.info.render.triangles }), dbg: { STOPS, cam, U, scene, renderer, step(dt) { time += dt; advance(dt); } },
   };
 }

@@ -25,13 +25,14 @@ const show = (p) => {
   const near = i < 0 ? -1 : stops.reduce((b, s, j) => (Math.abs(s.p - p) < Math.abs(stops[b].p - p) ? j : b), i);
   if (near === shown) return; shown = near;
   stops.forEach((s, j) => { if (s.panel) { s.el.classList.toggle('is-on', j === near); s.panel.inert = j !== near; } });
-  if (near >= 0) links.forEach((a) => { const on = +a.dataset.p === stops[near].p; a.classList.toggle('is-on', on); if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
+  if (near >= 0) mark(stops[near].p);
 };
+const mark = (p) => links.forEach((a) => { const on = +a.dataset.p === p; a.classList.toggle('is-on', on); if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
 const onScroll = () => { if (city) city.fly(where()); land(); };
 /* каждый свайп — целый перелёт: если прокрутка замерла на полпути, страница сама мягко доезжает до раздела, и огонёк садится */
 let idle = 0, lastY = scrollY, way = 1, finger = false;
 const settle = () => {
-  if (!city || calm || finger || gliding || root.classList.contains('is-menu')) return;
+  if (!city || calm || finger || gliding || leap || root.classList.contains('is-menu')) return;
   const y = scrollY; let i = 0; while (i < marks.length - 1 && y >= marks[i + 1].a) i++;
   const m = marks[i], n = marks[i + 1]; if (!n || y <= m.b + 2 || y >= n.a - 2) return;
   const t = (y - m.b) / (n.a - m.b), on = way > 0 ? t > 0.04 : t > 0.96, rest = (k) => (k.b - k.a) * 0.18;
@@ -52,11 +53,18 @@ const glideTo = (to, done) => {
   };
   glide = requestAnimationFrame(step);
 };
+/* нажали в меню: огонёк летит одной дугой прямо к выбранному месту, страница под ним переставляется, пока текст погашен */
+let leap = 0;
+const jump = (p, to, done) => {
+  stopGlide(); clearTimeout(leap); city.jump(p); if (stops.some((s) => s.p === p && s.panel)) mark(p); root.classList.add('is-jump');
+  leap = setTimeout(() => { leap = 0; scrollTo(0, to); lastY = scrollY; if (done) done(); }, 330);
+};
 const go = (id, focus) => {
   const el = document.getElementById(id); if (!el) return;
   const t = id === 'works' ? $('#z3') : el, m = marks[stops.findIndex((s) => s.el === t)];
   const to = !root.classList.contains('is-3d') || !m ? t.getBoundingClientRect().top + scrollY - (t.id === 'start' ? 0 : 70) : m.p === 6 ? t.getBoundingClientRect().top + scrollY : m.p === 0 ? 0 : (m.a + m.b) / 2;
-  glideTo(to, focus && (() => { t.setAttribute('tabindex', '-1'); t.focus({ preventScroll: true }); }));
+  const done = focus && (() => { t.setAttribute('tabindex', '-1'); t.focus({ preventScroll: true }); });
+  if (city && m && !calm && (city.flying || Math.abs(city.p - m.p) > 0.3)) jump(m.p, to, done); else glideTo(to, done);
 };
 for (const e of ['wheel', 'touchstart']) addEventListener(e, stopGlide, { passive: true });
 addEventListener('keydown', (e) => { if (/^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(e.key)) stopGlide(); });
@@ -91,15 +99,15 @@ $('#form').addEventListener('submit', (e) => {
 });
 
 /* ---------- запуск 3D; без него страница остаётся обычной, с картинками сайтов ---------- */
-const plain = () => { city = null; $('.lead').textContent = 'Делаю сайты для бизнеса в Астане. Ниже мои работы, каждую можно открыть.'; root.classList.remove('is-3d', 'is-ready'); root.classList.add('no-3d'); stops.forEach((s) => { if (s.panel) { s.el.classList.add('is-on'); s.panel.inert = false; } }); };
+const plain = () => { city = null; $('.lead').textContent = 'Делаю сайты для бизнеса в Астане. Ниже мои работы, каждую можно открыть.'; root.classList.remove('is-3d', 'is-ready', 'is-jump'); root.classList.add('no-3d'); stops.forEach((s) => { if (s.panel) { s.el.classList.add('is-on'); s.panel.inert = false; } }); };
 history.scrollRestoration = 'manual';
 (async () => {
   try {
     const t = document.createElement('canvas').getContext('webgl2'); if (!t) throw new Error('webgl'); t.getExtension('WEBGL_lose_context')?.loseContext();
     root.classList.add('is-3d'); measure(); show(where());
     const font = document.fonts ? Promise.race([document.fonts.load('800 100px "Alumni Sans"', 'ВАШЕ ДЕЛО'), new Promise((r) => setTimeout(r, 3000))]).catch(() => {}) : 0;
-    const { createCity } = await import('./city.js?v=7');
-    city = await createCity($('#city'), { calm, onFrame: show, onLost: plain });
+    const { createCity } = await import('./city.js?v=8');
+    city = await createCity($('#city'), { calm, onFrame: (p) => { show(p); if (p >= 0 && !leap) root.classList.remove('is-jump'); }, onLost: plain });
     window.__city = city; measure(); city.fly(where(), true); city.start(); if (font) font.then(paint);
     requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add('is-ready')));
     if (!navigator.connection?.saveData) setTimeout(() => city && city.warm(), 1200);
