@@ -4,7 +4,7 @@
    Страница (app.js) только говорит «лети к p», всё движение считается здесь. */
 import * as THREE from 'three';
 import { LANDMARKS, makePalette } from './landmarks.js?v=5';
-import { createComet, createFlame } from './comet.js?v=4';
+import { createComet, createFlame, NOISE } from './comet.js?v=5';
 import { buildAkorda, buildPyramid } from './palaces.js?v=5';
 import { buildBaiterek } from './baiterek.js?v=3';
 import { unpack } from './car-pack.js?v=1';
@@ -345,8 +345,23 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
   const sign = (() => {
     const g = new THREE.Group(), [sx, sn] = az2(SIGN.az); g.position.set(SIGN.at[0], SIGN.base, -SIGN.at[1]); g.rotation.y = Math.atan2(sx, -sn); g.visible = false; scene.add(g);
     const c = document.createElement('canvas'); c.width = 2048; c.height = 512; const x = c.getContext('2d'), t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-    const on = { value: 0 }, W = 176, m = new THREE.Mesh(new THREE.PlaneGeometry(W, W / 4), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { t: { value: t }, on }, vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: 'varying vec2 v; uniform sampler2D t; uniform float on; void main(){ vec4 q = texture2D(t, v); float core = q.g, halo = q.r; vec3 off = vec3(.035, .04, .055); vec3 c = mix(off, vec3(1.5, .80, .40), on) * core + vec3(1., .27, .045) * halo * 1.15 * on * (1. - core); gl_FragColor = vec4(c, max(core, halo * on * .9));\n#include <colorspace_fragment>\n}' }));
+    // Буквы горят прямо в раскраске вывески: ни частиц, ни новых объектов. В картинке три слоя: красный — свечение, зелёный — буквы, синий — куда от букв тянется огонь
+    const on = { value: 0 }, fT = { value: 0 }, top = { value: 0.7 }, cap = { value: 0.5 }, st = { value: 0.003 }, W = 176, m = new THREE.Mesh(new THREE.PlaneGeometry(W, W / 4), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { t: { value: t }, on, fT, top, cap, st }, vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: NOISE + `varying vec2 v; uniform sampler2D t; uniform float on, fT, top, cap, st; void main(){
+        vec4 q = texture2D(t, v); float core = q.g, halo = q.r;
+        float n = n1(vec2(v.x * 58. + sin(v.y * 9. - fT * 1.7) * .5, v.y * 5. - fT * 1.9)) * .66 + n1(vec2(v.x * 130. + 7., v.y * 13. - fT * 4.4)) * .34;   // шум бежит вверх, вытянут в языки
+        float up = clamp((v.y - top) / .22, 0., 1.), sway = (n1(vec2(v.x * 22. + 3., v.y * 6. - fT * 1.5)) - .5) * .030 * up, w = .0025 + .006 * up;
+        float b = pow((texture2D(t, v + vec2(sway - w, -st)).b + texture2D(t, v + vec2(sway, 0.)).b + texture2D(t, v + vec2(sway + w, st)).b) / 3., .4545), h = b * 1.12 + (n - .5) * 1.7 - .40;
+        float fl = smoothstep(0., .42, h) * smoothstep(0., .2, b) * mix(mix(.12, .42, smoothstep(.22, .45, cap)), 1., smoothstep(top - cap * .2, top, v.y)) * on * (1. - core);   // между буквами огонь слабее, чтобы слово читалось
+        // буквы раскалены: снизу добела, к верху рыжеют и переходят в пламя
+        float big = smoothstep(.22, .45, cap);   // мелкие буквы длинного названия держим светлее, иначе сольются с огнём
+        float heat = clamp(mix(.62, .30, big) + (top - v.y) / cap * 1.1 + (n - .5) * mix(.8, 1.5, big), 0., 1.);
+        vec3 lit = mix(mix(vec3(1.3, .36, .04), vec3(1.5, .74, .20), smoothstep(0., .45, heat)), vec3(1.6, 1.06, .56), smoothstep(.4, 1., heat));
+        vec3 c = mix(vec3(.035, .04, .055), lit, on) * core + vec3(1., .27, .045) * halo * .95 * on * (1. - core);
+        vec3 f = mix(mix(vec3(.80, .07, .006), vec3(1.2, .30, .025), smoothstep(.0, .35, h)), vec3(1.4, .68, .14), smoothstep(.35, .85, h));
+        gl_FragColor = vec4(mix(c, f, fl), max(max(core, halo * on * .8), fl));
+        #include <colorspace_fragment>
+      }` }));
     m.position.y = W / 8 + 6; g.add(m);
     // каркас и дом под вывеской
     const tower = new THREE.Mesh(new THREE.BoxGeometry(150, 2.2, 26), deck); tower.position.y = -1; g.add(tower);
@@ -360,9 +375,11 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
       x.textAlign = 'center'; x.textBaseline = 'alphabetic'; const y = 420 - Math.max(0, (400 - f) * 0.2); x.globalCompositeOperation = 'lighter';
       // свечение: в красном канале, буквы: в зелёном. Тенью, а не filter: его нет в Safari
       x.save(); x.shadowColor = 'rgb(255,0,0)'; x.fillStyle = 'rgb(255,0,0)'; for (const b of [110, 60, 26]) { x.shadowBlur = b; x.globalAlpha = 0.6; x.fillText(s, 1024, y); } x.restore();
-      x.fillStyle = 'rgb(0,255,0)'; x.fillText(s, 1024, y); t.needsUpdate = true; flick = 0;
+      x.fillStyle = 'rgb(0,255,0)'; x.fillText(s, 1024, y);
+      // след букв вверх: чем выше, тем слабее, — по нему шейдер пускает языки пламени
+      const up = Math.min(f * 0.42, 150); x.globalCompositeOperation = 'lighten'; for (let i = 32; i >= 0; i--) { x.fillStyle = `rgb(0,0,${Math.round(255 * (1 - i / 33))})`; x.fillText(s, 1024, y - up * i / 32); } top.value = 1 - (y - f * 0.7) / 512; cap.value = f * 0.7 / 512; st.value = up / 32 / 512 / 3; t.needsUpdate = true; flick = 0;
     };
-    return { g, draw, get text() { return text; }, step(k, dt, time) { flick = Math.min(1, flick + dt / 0.55); const z = flick < 1 && !calm ? (Math.sin(flick * 47) > -0.2 ? 0.45 + flick * 0.55 : 0.12) : 1; on.value = k * z * (0.97 + 0.03 * Math.sin(time * 9)); spill.material.opacity = 0.42 * on.value; } };
+    return { g, draw, get text() { return text; }, step(k, dt, time) { flick = Math.min(1, flick + dt / 0.55); const z = flick < 1 && !calm ? (Math.sin(flick * 47) > -0.2 ? 0.45 + flick * 0.55 : 0.12) : 1; on.value = k * z; fT.value = calm ? time * 0.12 : time; spill.material.opacity = on.value * (calm ? 0.42 : 0.42 + 0.05 * Math.sin(time * 7.3) * Math.sin(time * 3.1)); } };
   })();
 
   /* ---------- огонёк ---------- */
@@ -519,7 +536,7 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
   };
   const wake = () => { if (!raf && !dead && seen) { last = performance.now(); raf = requestAnimationFrame(tick); } };
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); dead = true; cancelAnimationFrame(raf); if (onLost) onLost(); });
-  resize(); sign.draw('ВАШЕ ДЕЛО');
+  resize(); sign.draw('ВАШ БИЗНЕС');
   if (renderer.compileAsync) await renderer.compileAsync(scene, cam).catch(() => {});
   if (renderer.getContext().isContextLost()) throw new Error('webgl');
 

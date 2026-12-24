@@ -131,8 +131,8 @@ const name = () => biz.value.replace(/\s+/g, ' ').trim();
 const KZ = /[әғқңөұүһ]/i, KZ_FACE = '"Fira Sans Extra Condensed"'; let kz = null;
 const loadKz = () => kz || (kz = new Promise((ok) => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Fira+Sans+Extra+Condensed:wght@800&display=swap'; l.onload = () => document.fonts.load(`800 100px ${KZ_FACE}`, 'АӘҒҚҢӨҰҮҺ').then(ok, ok); l.onerror = ok; document.head.append(l); }));
 const paint = async () => {
-  const t = (name() || 'ВАШЕ ДЕЛО').toLocaleUpperCase('ru'), k = KZ.test(t); if (k) await loadKz();
-  if (city && t === (name() || 'ВАШЕ ДЕЛО').toLocaleUpperCase('ru')) city.sign(t, k ? KZ_FACE : undefined);
+  const t = (name() || 'ВАШ БИЗНЕС').toLocaleUpperCase('ru'), k = KZ.test(t); if (k) await loadKz();
+  if (city && t === (name() || 'ВАШ БИЗНЕС').toLocaleUpperCase('ru')) city.sign(t, k ? KZ_FACE : undefined);
 };
 biz.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(paint, 90); });
 $('#form').addEventListener('submit', (e) => {
@@ -148,8 +148,8 @@ history.scrollRestoration = 'manual';
   try {
     const t = document.createElement('canvas').getContext('webgl2'); if (!t) throw new Error('webgl'); t.getExtension('WEBGL_lose_context')?.loseContext();
     root.classList.add('is-3d'); measure(); show(where());
-    const font = document.fonts ? Promise.race([document.fonts.load('800 100px "Alumni Sans"', 'ВАШЕ ДЕЛО'), new Promise((r) => setTimeout(r, 3000))]).catch(() => {}) : 0;
-    const { createCity } = await import('./city.js?v=11');
+    const font = document.fonts ? Promise.race([document.fonts.load('800 100px "Alumni Sans"', 'ВАШ БИЗНЕС'), new Promise((r) => setTimeout(r, 3000))]).catch(() => {}) : 0;
+    const { createCity } = await import('./city.js?v=12');
     city = await createCity($('#city'), { calm, onFrame: (p) => { show(p); if (p >= 0 && !leap) root.classList.remove('is-jump'); }, onLost: plain });
     window.__city = city; measure(); city.fly(where(), true); city.start(); if (font) font.then(paint);
     requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add('is-ready')));

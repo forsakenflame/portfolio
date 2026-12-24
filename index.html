@@ -28,10 +28,10 @@
   <!-- всё нужное для 3D грузим сразу и вместе, а не по цепочке -->
   <link rel="modulepreload" href="vendor/three.module.min.js" />
   <link rel="modulepreload" href="vendor/BufferGeometryUtils.js" />
-  <link rel="modulepreload" href="city.js?v=11" />
+  <link rel="modulepreload" href="city.js?v=12" />
   <link rel="modulepreload" href="car-pack.js?v=1" />
   <link rel="modulepreload" href="landmarks.js?v=5" />
-  <link rel="modulepreload" href="comet.js?v=4" />
+  <link rel="modulepreload" href="comet.js?v=5" />
   <link rel="modulepreload" href="palaces.js?v=5" />
   <link rel="modulepreload" href="baiterek.js?v=3" />
   <script>window.cityBin = fetch('data/city.bin?v=1'); window.cityBin.catch(() => {});</script>
@@ -179,7 +179,7 @@
       <div class="stop__in">
         <form class="panel" id="form" novalidate>
           <h2>А здесь ваш адрес</h2>
-          <label for="biz">Как называется ваше дело?</label>
+          <label for="biz">Как называется ваш бизнес?</label>
           <div class="field"><input id="biz" name="biz" type="text" maxlength="22" autocomplete="organization" placeholder="Напишите название" enterkeyhint="done" /><button class="btn" type="submit">Обсудить сайт</button></div>
           <p class="hint">Название загорится на крыше. Кнопка откроет WhatsApp с готовым сообщением, отправите его сами.</p>
         </form>
@@ -191,6 +191,6 @@
     <p>Z3 и Neo Motors — концепты, компании их не заказывали. Demo Auto — вымышленный салон. Названия и логотипы принадлежат им.</p>
     <p>Карта: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">участники OpenStreetMap</a>, высота части зданий примерная.</p>
   </footer>
-  <script type="module" src="app.js?v=11"></script>
+  <script type="module" src="app.js?v=12"></script>
 </body>
 </html>
