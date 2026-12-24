@@ -24,7 +24,17 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alumni+Sans:wght@600;800&family=Onest:wght@400;500;600&display=swap" />
   <link rel="stylesheet" href="styles.css?v=4" />
   <script>document.documentElement.classList.add('js');</script>
-  <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js", "three/addons/utils/BufferGeometryUtils.js": "./vendor/BufferGeometryUtils.js" } }</script>
+  <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+  <!-- всё нужное для 3D грузим сразу и вместе, а не по цепочке -->
+  <link rel="modulepreload" href="vendor/three.module.min.js" />
+  <link rel="modulepreload" href="vendor/BufferGeometryUtils.js" />
+  <link rel="modulepreload" href="city.js?v=10" />
+  <link rel="modulepreload" href="car-pack.js?v=1" />
+  <link rel="modulepreload" href="landmarks.js?v=5" />
+  <link rel="modulepreload" href="comet.js?v=3" />
+  <link rel="modulepreload" href="palaces.js?v=5" />
+  <link rel="modulepreload" href="baiterek.js?v=3" />
+  <script>window.cityBin = fetch('data/city.bin?v=1'); window.cityBin.catch(() => {});</script>
 </head>
 <body>
   <a class="skip" href="#works">К работам</a>
@@ -181,6 +191,6 @@
     <p>Z3 и Neo Motors — концепты, компании их не заказывали. Demo Auto — вымышленный салон. Названия и логотипы принадлежат им.</p>
     <p>Карта: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">участники OpenStreetMap</a>, высота части зданий примерная.</p>
   </footer>
-  <script type="module" src="app.js?v=9"></script>
+  <script type="module" src="app.js?v=10"></script>
 </body>
 </html>

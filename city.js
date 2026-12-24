@@ -7,6 +7,7 @@ import { LANDMARKS, makePalette } from './landmarks.js?v=5';
 import { createComet } from './comet.js?v=3';
 import { buildAkorda, buildPyramid } from './palaces.js?v=5';
 import { buildBaiterek } from './baiterek.js?v=3';
+import { unpack } from './car-pack.js?v=1';
 
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const mix = (a, b, t) => a + (b - a) * t;
@@ -57,6 +58,7 @@ const COMMON = `
 export async function createCity(canvas, { calm = false, onFrame, onLost } = {}) {
   const small = Math.min(innerWidth, innerHeight) < 600;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.debug.checkShaderErrors = /[?&]debug/.test(location.search);   // проверка заставляет страницу ждать видеокарту: только для отладки
   renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.1;
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(38, 1, 4, 16000);
   scene.fog = new THREE.FogExp2(0x0c1020, 0.0002);
@@ -66,7 +68,7 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
   };
   const shader = (vs, fs, o = {}) => new THREE.ShaderMaterial({ uniforms: { ...U, ...(o.uniforms || {}) }, vertexShader: vs, fragmentShader: COMMON + fs.replace('}//end', '\n#include <colorspace_fragment>\n}'), ...{ ...o, uniforms: { ...U, ...(o.uniforms || {}) } } });
 
-  const buf = await fetch(new URL('./data/city.bin?v=1', import.meta.url)).then((r) => { if (!r.ok) throw new Error('city.bin'); return r.arrayBuffer(); });
+  const buf = await (window.cityBin || fetch(new URL('./data/city.bin?v=1', import.meta.url))).then((r) => { if (!r.ok) throw new Error('city.bin'); return r.arrayBuffer(); });
   const [, nb, nw, nr] = new Uint32Array(buf, 0, 4), D = new Int16Array(buf, 16, nb + nw + nr);
 
   const glowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.18, 'rgba(255,255,255,.42)'); r.addColorStop(0.5, 'rgba(255,255,255,.09)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
@@ -219,7 +221,6 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
   const env = envFor();
 
   /* ---------- сцены остановок: площадка на крыше, большой экран с сайтом и предмет, который выходит из экрана ---------- */
-  const loader = new THREE.TextureLoader();
   const steel = new THREE.MeshStandardMaterial({ color: 0x39404e, metalness: 0.75, roughness: 0.42, envMap: env }), deck = new THREE.MeshStandardMaterial({ color: 0x12161f, metalness: 0.5, roughness: 0.38, envMap: env });
   const SW = 74, SH = SW * 10 / 16;
   for (const [i, s] of STOPS.entries()) {
@@ -228,7 +229,7 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
     const uT = { a: { value: null }, b: { value: null }, k: { value: 0 }, o: { value: 0 }, u1: { value: 0 } };
     const scr = new THREE.Mesh(new THREE.PlaneGeometry(SW, SH), new THREE.ShaderMaterial({ uniforms: uT, vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
       fragmentShader: `varying vec2 v; uniform sampler2D a, b; uniform float k, o; void main(){
-        float e = k * 1.2 - .1, m = smoothstep(e - .06, e + .06, 1. - v.x); vec3 c = mix(texture2D(b, v).rgb, texture2D(a, v).rgb, m); c += (1. - abs(m * 2. - 1.)) * vec3(.25);
+        float e = k * 1.2 - .1, m = smoothstep(e - .06, e + .06, 1. - v.x); vec2 q = vec2(v.x, 1. - v.y); vec3 c = mix(texture2D(b, q).rgb, texture2D(a, q).rgb, m); c += (1. - abs(m * 2. - 1.)) * vec3(.25);
         float on = step(abs(v.y - .5), o * .5); gl_FragColor = vec4(mix(vec3(.004, .006, .010), c * .96, on * smoothstep(.0, .3, o)), 1.);
         #include <colorspace_fragment>
       }` }));
@@ -243,13 +244,33 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
     }
     Object.assign(s, { uT, halo, scr, slide: 0, slideT: 0 });
   }
-  const tex = (u) => new Promise((ok) => loader.load(u, (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); renderer.initTexture(t); ok(t); }, undefined, () => ok(null)));
+  // картинку раскрывает браузер в стороне от главного потока, в видеокарту она уходит уже готовой
+  const tex = async (u) => {
+    try {
+      let im; if (window.createImageBitmap) im = await createImageBitmap(await fetch(u).then((r) => { if (!r.ok) throw new Error(u); return r.blob(); })); else { im = new Image(); im.src = u; await im.decode(); }
+      const t = new THREE.Texture(im); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.needsUpdate = true; await turn(); renderer.initTexture(t); return t;
+    } catch { return null; }
+  };
+
+  /* ---------- подготовка моделей без рывков ----------
+     Всё тяжёлое идёт маленькими порциями, по одной на кадр: шейдеры, картинки, сетки. turn() ждёт своей очереди в кадре. */
+  const queue = [], turn = () => (raf ? new Promise((ok) => queue.push(ok)) : breath());
+  const heat = async (s) => {
+    const all = [], seenG = new Set(), seenM = new Set(); s.g.traverse((o) => { if (o.isMesh) all.push(o); });
+    const jobs = []; for (const o of all) if (!seenM.has(o.material)) { seenM.add(o.material); await turn(); if (renderer.compileAsync) jobs.push(renderer.compileAsync(o, cam, scene).catch(() => {})); }
+    await Promise.all(jobs); if (!raf) return;
+    // каждую сетку один раз «рисуем» за кадром: она уезжает в видеокарту сейчас, а не посреди полёта
+    const list = all.filter((o) => !seenG.has(o.geometry) && seenG.add(o.geometry)), old = list.map((o) => o.frustumCulled);
+    for (const o of list) o.layers.mask = 0; s.heat = true;
+    for (let i = 0; i < list.length;) { let n = 0; const now = []; while (i < list.length && (!n || n + list[i].geometry.attributes.position.count < 14000)) { const o = list[i]; n += o.geometry.attributes.position.count; o.layers.mask = 1; o.frustumCulled = false; now.push(i++); } await turn(); for (const k of now) list[k].frustumCulled = old[k]; }
+    for (const o of list) o.layers.mask = 1; s.heat = false;
+  };
   const base = new URL('./', import.meta.url).href;
 
   /* предмет не выезжает сквозь экран (сбоку было видно, как он его протыкает), а проявляется на своём месте снизу вверх:
      всё выше среза не рисуется, сам срез светится, вокруг него поднимается кольцо */
   const reveal = (s, root, top, R, x, z) => {
-    const uCut = { value: 1e4 }, uCutC = { value: new THREE.Color(s.accent) }, uCutK = { value: 0 }, sprites = [], done = new Set();
+    const uCut = { value: -1e4 }, uCutC = { value: new THREE.Color(s.accent) }, uCutK = { value: 0 }, sprites = [], done = new Set();
     root.traverse((o) => {
       if (o.isSprite) { sprites.push(o); return; } const m = o.material; if (!m || done.has(m)) return; done.add(m);
       const prev = m.onBeforeCompile, key = m.customProgramCacheKey();
@@ -259,7 +280,7 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
         q.fragmentShader = 'varying float vCut; uniform float uCut, uCutK; uniform vec3 uCutC;\n' + q.fragmentShader.replace('void main() {', 'void main() { if (vCut > uCut) discard;').replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb += (uCutC * 1.6 + .5) * uCutK * smoothstep(1.5, 0., uCut - vCut);\n#include <tonemapping_fragment>');
       }; m.customProgramCacheKey = () => key + '|cut'; m.needsUpdate = true;
     });
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(R, 0.24, 6, 96).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: s.accent, toneMapped: false, transparent: true, depthWrite: false, fog: false })); ring.position.set(x, 1, z); s.g.add(ring);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(R, 0.24, 6, 96).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: s.accent, toneMapped: false, transparent: true, depthWrite: false, fog: false })); ring.position.set(x, 1, z); ring.visible = false; for (const o of sprites) o.visible = false; s.g.add(ring);
     return (k) => { const h = mix(-0.5, top, k), on = smooth(0, 0.08, k) * (1 - smooth(0.9, 1, k)); uCut.value = k >= 1 ? 1e4 : s.base + h; uCutK.value = on; ring.visible = on > 0.01; ring.position.y = Math.max(1, h); ring.material.opacity = 0.9 * on; for (const o of sprites) o.visible = k > 0.97; };
   };
 
@@ -278,7 +299,7 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
             #include <colorspace_fragment>
           }` })); m.scale.setScalar(2.048); if (i) m.scale.z = 1.05; m.renderOrder = 5; t.add(m);
       }
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(23, 0.22, 6, 96).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x9ff2c6, toneMapped: false, transparent: true, fog: false })); s.g.add(ring);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(23, 0.22, 6, 96).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x9ff2c6, toneMapped: false, transparent: true, fog: false })); ring.visible = false; s.g.add(ring);
       t.scale.setScalar(20); s.g.add(t);
       s.step = (k, time) => {
         t.visible = k > 0.01; const grow = k < 1, y = 23.5 + Math.sin(time * 0.8) * 0.7; a.value = smooth(0, 0.12, k); t.position.set(25, y, 22); t.rotation.y = mix(-1.1, 0.42, smooth(0, 1, k)) + Math.sin(time * 0.35) * 0.55;
@@ -298,13 +319,24 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
       s.g.add(t); t.scale.setScalar(1.06); t.position.set(25, 0, 20); const show = reveal(s, t, 43, 28, 25, 20);
       s.step = (k, time) => { t.visible = k > 0.01; show(k); t.rotation.y = mix(0.9, -0.36, smooth(0, 1, k)) + Math.sin(time * 0.3) * 0.12; const r = Math.sin(time * 0.9) * 0.05 + (1 - k) * 0.12; beam.rotation.z = r; for (const { p, x } of pans) p.position.set(x * Math.cos(r), 33.9 + x * Math.sin(r), 0); };
     },
-    async sat(s) { await car(s, './car-sat.js?v=1', { body: 'sedan', color: '#d3101f', accent: '#e42b38', plate: 'DEMO AUTO', seats: '#2a2b31', light: '#35bdff' }, -0.95); },
-    async neo(s) { await car(s, './car-neo.js?v=1', { body: 'gt', color: '#5f49ea', accent: '#9b8cff', plate: 'NEO MOTORS', seats: '#d8d5e6', mirror: 0 }, -2.2); },
+    async sat(s) { await car(s, './car-sat.js?v=2', { body: 'sedan', color: '#d3101f', accent: '#e42b38', plate: 'DEMO AUTO', seats: '#2a2b31', light: '#35bdff' }, -0.95); },
+    async neo(s) { await car(s, './car-neo.js?v=2', { body: 'gt', color: '#5f49ea', accent: '#9b8cff', plate: 'NEO MOTORS', seats: '#d8d5e6', mirror: 0 }, -2.2); },
     async astra(s) { s.step = () => {}; },
   };
+  // детали машин считает отдельный поток (car-work.js). Нет такой возможности — соберём здесь же, как раньше (null)
+  let worker = null, wait = {}; const early = {};
+  const carParts = (url, body) => early[url] ||= new Promise((ok) => {
+    try {
+      if (typeof OffscreenCanvas === 'undefined') throw 0;
+      if (!worker) { worker = new Worker(new URL('./car-work.js?v=1', import.meta.url), { type: 'module' }); worker.onerror = () => { for (const k in wait) wait[k](null); wait = {}; worker = null; }; worker.onmessage = ({ data: d }) => { const f = wait[d.id]; delete wait[d.id]; if (f) f(d.parts ? unpack(d.parts) : null); if (!Object.keys(wait).length) { worker.terminate(); worker = null; } }; }
+      wait[url] = ok; worker.postMessage({ id: url, url, body, small });
+    } catch { ok(null); }
+  });
   // машина смотрит носом в −x; стоит на помосте перед экраном и, проявляясь, доворачивается, как на витрине
   async function car(s, url, o, aim) {
-    const { buildCar } = await import(url), c = await buildCar(renderer, o), t = new THREE.Group(), K = 10.6; c.group.scale.setScalar(K); c.group.position.y = 0.1; t.add(c.group); t.position.set(15, 0, 22); s.g.add(t);
+    const [{ buildCar }, ready] = await Promise.all([import(url), carParts(url, o.body)]); await turn();
+    if (ready) for (const t of [ready.side, ready.front, ready.rear, ready.glass, ready.shadow, ready.w.tyreMap, ready.w.discMap]) if (t) { renderer.initTexture(t); await turn(); }
+    const c = await buildCar(renderer, { ...o, ready }), t = new THREE.Group(), K = 10.6; c.group.scale.setScalar(K); c.group.position.y = 0.1; t.add(c.group); t.position.set(15, 0, 22); s.g.add(t);
     let sh = null; t.traverse((q) => { if (q.isMesh && q.geometry.type === 'PlaneGeometry') sh = q.material; }); const dark = sh ? sh.opacity : 0, show = reveal(s, t, 17.5, 30, 15, 22); c.group.visible = false;
     s.step = (k, time) => { c.group.visible = k > 0.01; show(k); if (sh) sh.opacity = dark * smooth(0.1, 0.8, k); t.rotation.y = Math.PI / 2 + aim + Math.sin(time * 0.3) * 0.1 + (1 - smooth(0, 1, k)) * 0.9; };
   }
@@ -382,7 +414,9 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
       return [x, y, z, x + Math.sin(yaw) * Math.cos(pitch) * 200, y + Math.sin(pitch) * 200, z + Math.cos(yaw) * Math.cos(pitch) * 200, sx, sy];
     };
   };
-  const full = Math.min(devicePixelRatio || 1, small ? 1.6 : 1.75); let dpr = full, before = 0, settled = full <= 0.85;
+  const full = Math.min(devicePixelRatio || 1, small ? 1.6 : 1.75); // подобранную для слабого устройства чёткость помним до закрытия вкладки: после обновления страницы не подбираем заново
+  const KEY = 'ff:dpr', memo = (v) => { try { if (v) sessionStorage.setItem(KEY, v); return +sessionStorage.getItem(KEY) || 0; } catch { return 0; } }, kept = memo();
+  let dpr = kept ? Math.min(full, kept) : full, before = 0, settled = full <= 0.85 || !!kept;
   const resize = () => { W = canvas.clientWidth || innerWidth; H = canvas.clientHeight || innerHeight; renderer.setPixelRatio(dpr); renderer.setSize(W, H, false); cam.aspect = W / H; plan(); U.uPx.value = H * dpr / (2 * Math.tan(cam.fov * Math.PI / 360)); };
 
   /* ---------- прямой перелёт по нажатию в меню ----------
@@ -413,7 +447,7 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
 
   /* ---------- кадр ---------- */
   let signD = -9, armed = 0, vel = 0, cur = 0, aim = 0, raf = 0, last = 0, time = 0, dead = false, seen = true, slow = 0, frames = 0; const loadd = {};
-  const need = (s) => { if (loadd[s.id]) return loadd[s.id]; return (loadd[s.id] = (async () => { const [a, b] = await Promise.all([tex(`${base}img/${s.id}-0.webp?v=2`), tex(`${base}img/${s.id}-1.webp?v=2`)]); s.uT.a.value = a; s.uT.b.value = b || a; s.tex = !!a; await MAKE[s.id](s).catch((e) => { console.warn('city:', s.id, e); s.step = s.step || (() => {}); }); s.ready = true; })()); };
+  const need = (s) => { if (loadd[s.id]) return loadd[s.id]; return (loadd[s.id] = (async () => { const [a, b] = await Promise.all([tex(`${base}img/${s.id}-0.webp?v=2`), tex(`${base}img/${s.id}-1.webp?v=2`)]); s.uT.a.value = a; s.uT.b.value = b || a; s.tex = !!a; await MAKE[s.id](s).catch((e) => { console.warn('city:', s.id, e); s.step = s.step || (() => {}); }); await heat(s); s.ready = true; })()); };
   const E = new THREE.Vector3();
   let base0 = null, heading = 1, resting = true, since = 9, born = null;   // born — когда выстрелили при открытии (null: ещё нет)
   const whirl = [];                                           // насколько огонёк сейчас кружит у каждой остановки
@@ -450,7 +484,7 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
     }
 
     for (const s of STOPS) {
-      const d = s.d = from(s.p), vis = Math.abs(d) < 0.62; if (Math.abs(d) < 1.15) need(s); s.g.visible = vis; if (!vis) continue;
+      const d = s.d = from(s.p), vis = Math.abs(d) < 0.62; if (Math.abs(d) < 1.15) need(s); s.g.visible = vis || !!s.heat; if (!vis) continue;
       const k = d < 0 ? smooth(-0.36, -0.03, d) : 1 - 0 * d, o = d < 0 ? smooth(-0.55, -0.3, d) : 1; s.uT.o.value = s.tex ? mix(s.uT.o.value, o, 1 - Math.exp(-dt * 6)) : 0; s.halo.material.opacity = 0.3 * s.uT.o.value;
       if (s.ready) { s.kk = s.kk === undefined ? 0 : s.kk; s.kk += clamp(k - s.kk, -dt * 1.3, dt * 1.3); if (s.step) s.step(calm ? 1 : s.kk, calm ? 0 : time); }
       if (Math.abs(d) < 0.3) { s.slideT += dt; if (s.slideT > 4.2) { s.slideT = 0; s.slide = 1 - s.slide; } } s.uT.u1.value = clamp(s.uT.u1.value + (s.slide ? dt : -dt) / 0.9); s.uT.k.value = smooth(0, 1, s.uT.u1.value);
@@ -458,25 +492,32 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
     const ds = signD = from(7); sign.g.visible = leg ? Math.abs(ds) < 0.7 || leg.j === 6 : cur > 5.6; if (sign.g.visible) sign.step(ds > 0 ? 1 - smooth(0.05, 0.28, ds) : smooth(-0.28, -0.05, ds), dt, time);
     renderer.render(scene, cam); if (onFrame) onFrame(leg ? (leg.u > 0.7 ? leg.j : -9) : cur, dt);
   };
+  // перелёт со свайпа: ровно за T секунд, с того места и с той скоростью, что есть сейчас, — без рывка, даже если передумали в воздухе
+  let hopTo = null; const SWIPE = 1.7;
+  const swing = (to) => { const d = Math.abs(to - cur), T = clamp(0.75 + 0.95 * d, 0.6, d > 1.3 ? 2 : SWIPE); hopTo = { to, a: cur, v: clamp(vel, -1.2, 1.2) * T, t: 0, T }; };
   const advance = (dt) => {   // плавный разгон и остановка; дальний перелёт из меню — быстрее обычного
     if (calm) cur = aim; else if (leg) {
       leg.u = Math.min(1, leg.u + dt / leg.T); cur = mix(leg.p0, leg.j, smooth(0, 1, leg.u)); vel = 0.6 * Math.sin(Math.PI * leg.u); heading = 1;
-      if (leg.u >= 1) { frame(dt); cur = leg.j; vel = 0; leg = null; return; }
+      if (leg.u >= 1) { frame(dt); cur = leg.j; vel = 0; leg = null; if (Math.abs(aim - cur) > 0.1) swing(aim); return; }
+    } else if (hopTo) {
+      const q = hopTo, t = q.t = Math.min(1, q.t + dt / q.T), t2 = t * t, t3 = t2 * t, was = cur; cur = clamp((2 * t3 - 3 * t2 + 1) * q.a + (t3 - 2 * t2 + t) * q.v + (3 * t2 - 2 * t3) * q.to, 0, 7); vel = dt ? (cur - was) / dt : vel;
+      if (t >= 1) { hopTo = null; vel = 0; }
     } else { const d = aim - cur, top = Math.max(0.52, Math.abs(d) * 1.4); vel = mix(vel, clamp(d * 3.4, -top, top), 1 - Math.exp(-dt * 7)); cur += vel * dt; if (Math.abs(d) < 1e-4 && Math.abs(vel) < 1e-3) { cur = aim; vel = 0; } }
     frame(dt);
   };
   const tick = (now) => {
     raf = 0; if (dead || !seen) return;
     const raw = (now - last) / 1000 || 0.016, dt = Math.min(0.05, raw); last = now; time += dt;
-    advance(dt);
+    const go = queue.shift(); advance(dt); if (go) go();
     // слабое устройство: рисуем менее подробно, чтобы полёт оставался плавным. Не помогло — значит, кадры держит само устройство
     // (экономия заряда даёт ровно 30 в секунду): возвращаем чёткость и больше не трогаем
-    if (raw < 0.2 && time > 2 && !settled) {
+    if (raw < 0.2 && time > 1.2 && !settled) {
       slow += raw;
       if (++frames === 45) {
         const avg = slow / 45; slow = frames = 0;
-        if (dpr <= 0.85) { settled = true; if (avg > before * 0.85) { dpr = full; resize(); } }
+        if (dpr <= 0.85) { settled = true; if (avg > before * 0.85) { dpr = full; resize(); } memo(dpr); }
         else if (avg > 0.0235) { before = before || avg; dpr = Math.max(0.85, dpr - 0.4); resize(); }
+        else if (before) { settled = true; memo(dpr); }
       }
     }
     raf = requestAnimationFrame(tick);
@@ -488,23 +529,24 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
   if (renderer.getContext().isContextLost()) throw new Error('webgl');
 
   return {
-    fly(p, now) { aim = clamp(p, 0, 7); if (now) { leg = null; cur = aim; vel = 0; if (comet) comet.cold(); } },
+    // hop: цель — соседняя остановка, летим к ней целиком и не ждём, пока докрутится страница
+    fly(p, now, hop) { const to = clamp(p, 0, 7); aim = to; if (now) hopTo = null; else if (hop && !leg && !calm) { if (!hopTo || Math.abs(hopTo.to - to) > 0.1) swing(to); } else if (hopTo && Math.abs(hopTo.to - to) > 0.1) hopTo = null; if (now) { leg = null; cur = aim; vel = 0; if (comet) comet.cold(); } },
     // прямой перелёт к остановке j одной дугой; можно позвать и посреди другого перелёта
     jump(j) {
       if (calm || !view || (leg && leg.j === j)) return;
       const d = {}; for (const s of STOPS) if (Math.abs(s.d) < 0.62) d[s.p] = s.d; if (Math.abs(signD) < 0.62) d[7] = signD;
       const s = STOPS.find((q) => q.p === j); if (s) need(s);
       launch({ ...view, e: [...base0] }, j, { p0: cur, first: leg ? leg.first && leg.u < 0.5 : cur < 0.2, orb: [...whirl], d });
-      aim = j; resting = true;
+      aim = j; resting = true; hopTo = null;
     },
-    get flying() { return !!leg; },
+    get flying() { return !!leg; }, get left() { return hopTo ? hopTo.T * (1 - hopTo.t) : 0; },
     // модели и экраны готовим заранее, пока человек читает первый экран: тогда в полёте нет рывков
-    async warm() { for (const s of STOPS) { if (dead) return; await need(s); const v = s.g.visible; s.g.visible = true; if (renderer.compileAsync) await renderer.compileAsync(s.g, cam, scene).catch(() => {}); s.g.visible = v; await breath(); } },
-    start() { armed = time + 0.5; wake(); }, resize, sign: (t, face) => sign.draw(t, face),
-    pause(x) { seen = !x; if (x) { cancelAnimationFrame(raf); raf = 0; } else wake(); },
+    async warm() { carParts('./car-sat.js?v=2', 'sedan'); carParts('./car-neo.js?v=2', 'gt'); for (const s of STOPS) { if (dead) return; await need(s); } },
+    start() { armed = time + 0.3; wake(); }, resize, sign: (t, face) => sign.draw(t, face),
+    pause(x) { seen = !x; if (x) { cancelAnimationFrame(raf); raf = 0; for (const f of queue.splice(0)) f(); } else wake(); },
     get p() { return cur; },
     // для проверки и снимков: поставить камеру и дождаться моделей
-    async shot(p, way = 1) { this.pause(true); await Promise.all(STOPS.filter((s) => Math.abs(p - s.p) < 1.15).map(need)); leg = null; cur = aim = p; vel = 0; heading = way; born = time - 9; resting = true; if (comet) comet.cold(); for (const s of STOPS) { s.kk = 1; s.uT.o.value = 1; } for (let i = 0; i < 30; i++) { time += 0.05; frame(0.05); } },
+    async shot(p, way = 1) { this.pause(true); await Promise.all(STOPS.filter((s) => Math.abs(p - s.p) < 1.15).map(need)); leg = hopTo = null; cur = aim = p; vel = 0; heading = way; born = time - 9; resting = true; if (comet) comet.cold(); for (const s of STOPS) { s.kk = 1; s.uT.o.value = 1; } for (let i = 0; i < 30; i++) { time += 0.05; frame(0.05); } },
     info: () => ({ dpr, W, H, calls: renderer.info.render.calls, tris: renderer.info.render.triangles }), dbg: { STOPS, cam, U, scene, renderer, step(dt) { time += dt; advance(dt); } },
   };
 }

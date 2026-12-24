@@ -1,7 +1,8 @@
 /* Модель машины из сайта neomotors (car3d.js), здесь — только сборка: рисует её город (city.js). Собирает portfolio-tools/cars.py */
-import * as THREE from 'three';
-import { mergeVertices, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import * as THREE from './vendor/three.module.min.js';
+import { mergeVertices, mergeGeometries } from './vendor/BufferGeometryUtils.js';
 
+const board = (w, h) => { if (typeof document === 'undefined') return new OffscreenCanvas(w, h); const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const mix = (a, b, t) => a + (b - a) * t;
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -183,13 +184,14 @@ function shape(S) {
     for (let k = 0; k < 2; k++) { const n = []; ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length]; n.push([p[0] * 0.75 + q[0] * 0.25, p[1] * 0.75 + q[1] * 0.25], [p[0] * 0.25 + q[0] * 0.75, p[1] * 0.25 + q[1] * 0.75]); }); ring = n; } }
   return { ...c, S, HL, HW, H, R, deform, skin, sideZ, cabin, cabinZ, screenX, ring, base, yAt, x0, x1 };
 }
-const SMALL = matchMedia('(max-width: 700px)').matches; // на телефоне машина мельче — и сетка легче
+let SMALL = false; // на телефоне машина мельче — и сетка легче
+export const light = (x) => { SMALL = x; };
 const bodyGeo = (G) => shell(2 * G.HL, G.H, 2 * G.HW, G.R, SMALL ? [120, 36, 38] : [210, 60, 60], G.deform);
 const cabinGeo = (G) => shell(3.4, 0.64, 1.72, 0.085, SMALL ? [76, 21, 32] : [100, 28, 42], G.cabin);
 
 /* ---------- «раскраска» кузова: красный — чёрный пластик, зелёный — вырез под фары и решётки, синий — швы; красный + синий — серебристая отделка ---------- */
 function canvasMap(w, h, x0, x1, y0, y1, draw) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const c = board(w, h);
   const g = c.getContext('2d');
   g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
   g.globalCompositeOperation = 'lighter';
@@ -338,7 +340,7 @@ const flat = (g) => { const c = g.index ? g.toNonIndexed() : g; for (const k of 
 const merge = (list) => list.length ? mergeGeometries(list.map(flat)) : null;
 const put = (g, x, y, z, rx = 0, ry = 0, rz = 0) => { g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1))); return g; };
 const rbox = (L, H, W, R, d) => shell(L, H, W, R, [12, 8, 12], d || ((u, t, r) => [u * L / 2, (t - 0.5) * H, r * W / 2]));
-const tex = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+const tex = (w, h, draw) => { const c = board(w, h); draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
 function wheelParts(S) {
   const st = S.wheel, RIM = st.rim || 0.268, q = RIM / 0.268;
   const lathe = (pts, n = 72) => { const g = new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), n); g.rotateX(Math.PI / 2); return g; };
@@ -550,7 +552,7 @@ function studio(renderer) {
   return t;
 }
 function shadowMap() {
-  const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+  const c = board(512, 256);
   const g = c.getContext('2d');
   const blob = (x, y, w, h, blur, a) => { g.shadowColor = `rgba(0,0,0,${a})`; g.shadowBlur = blur; g.shadowOffsetX = 2000; g.fillStyle = '#000'; g.beginPath(); g.roundRect(x - 2000, y, w, h, 26); g.fill(); };
   blob(70, 72, 372, 112, 46, 0.5); blob(92, 88, 328, 80, 16, 0.55);
@@ -560,7 +562,7 @@ function shadowMap() {
 // сборка по кусочкам: между ними страница успевает отвечать на прокрутку и нажатия
 const cache = {};
 const breath = () => new Promise((ok) => setTimeout(ok, 0));
-async function parts(id) {
+export async function parts(id) {
   if (cache[id]) return cache[id];
   return (cache[id] = (async () => {
     const S = { id, ...SPECS[id] }, G = shape(S), P = { S, G };
@@ -571,9 +573,10 @@ async function parts(id) {
 }
 
 /* Создать машину в элементе host. Возвращает (Promise) управление или ошибку (тогда остаётся SVG). */
-export async function buildCar(renderer, { body = 'suv', color = '#4a4f55', roof = null, film = 'gloss', yaw = 0.6, accent = '#0f8f86', bowColor = '#c4121f', finColor = '#a9aeb4', seats = '#a08d78', plate = '', rimColor = '#c3c8ce', bow: withBow = false, view = 6.2, exposure = 1.12, metal = 0.62, mirror = 0.5, shadow = 1, drag: canDrag = true, onLost } = {}) {
+export async function buildCar(renderer, { body = 'suv', color = '#4a4f55', roof = null, film = 'gloss', yaw = 0.6, accent = '#0f8f86', bowColor = '#c4121f', finColor = '#a9aeb4', seats = '#a08d78', plate = '', rimColor = '#c3c8ce', bow: withBow = false, ready = null, view = 6.2, exposure = 1.12, metal = 0.62, mirror = 0.5, shadow = 1, drag: canDrag = true, onLost } = {}) {
   if (withBow) SPECS[body + '+'] = { ...SPECS[body], bow: SPECS[body].bowAt, rack: 0, rails: 0 };
-  const P = await parts(body + (withBow ? '+' : '')), S = P.S, { WF, WR, WY } = S, ARCH = S.ARCH;
+  const P = ready ? { ...ready, S: { id: body, ...SPECS[body] } } : await parts(body + (withBow ? '+' : '')), S = P.S, { WF, WR, WY } = S, ARCH = S.ARCH;
+  if (ready) P.G = shape(S);
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(16, 2, 1, 60);
   const env = studio(renderer); await breath();
   const key = new THREE.DirectionalLight(0xffffff, 1.1); key.position.set(-4, 7, 6); scene.add(key);
