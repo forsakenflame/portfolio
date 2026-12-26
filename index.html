@@ -28,7 +28,7 @@
   <!-- всё нужное для 3D грузим сразу и вместе, а не по цепочке -->
   <link rel="modulepreload" href="vendor/three.module.min.js" />
   <link rel="modulepreload" href="vendor/BufferGeometryUtils.js" />
-  <link rel="modulepreload" href="city.js?v=13" />
+  <link rel="modulepreload" href="city.js?v=14" />
   <link rel="modulepreload" href="car-pack.js?v=1" />
   <link rel="modulepreload" href="landmarks.js?v=5" />
   <link rel="modulepreload" href="comet.js?v=6" />
@@ -55,13 +55,12 @@
 
   <!-- маршрут: на компьютере сбоку, на телефоне в меню -->
   <nav class="route" aria-label="Маршрут полёта">
-    <a href="#start" data-p="0"><span>Старт</span></a>
-    <a href="#z3" data-p="1"><span>Z3</span></a>
-    <a href="#law" data-p="2"><span>Юрист</span></a>
-    <a href="#astra" data-p="3"><span>Astra</span></a>
-    <a href="#sat" data-p="4"><span>Demo Auto</span></a>
-    <a href="#neo" data-p="5"><span>Neo Motors</span></a>
-    <a href="#yours" data-p="7"><span>Ваш адрес</span></a>
+    <a href="#start"><span>Старт</span></a>
+    <a href="#z3"><span>Z3</span></a>
+    <a href="#law"><span>Юрист</span></a>
+    <a href="#astra"><span>Astra</span></a>
+    <a href="#sat"><span>Demo Auto</span></a>
+    <a href="#yours"><span>Ваш адрес</span></a>
   </nav>
 
   <div class="sheet" id="sheet" hidden>
@@ -70,14 +69,13 @@
       <a href="#law">Юрист <small>частная практика</small></a>
       <a href="#astra">Astra <small>3D-карта</small></a>
       <a href="#sat">Demo Auto <small>автосалон</small></a>
-      <a href="#neo">Neo Motors <small>электромобили</small></a>
       <a href="#how">Как работаю</a>
       <a href="#yours">Ваш адрес</a>
     </nav>
   </div>
 
   <main>
-    <section class="stop stop--hero" id="start" data-p="0">
+    <section class="stop stop--hero" id="start" data-p>
       <div class="stop__in">
         <div class="panel">
           <h1>Сайты, мимо которых не&nbsp;пролетишь</h1>
@@ -88,7 +86,7 @@
     </section>
 
     <div id="works">
-      <section class="stop" id="z3" data-p="1" style="--c: #7fe3b0">
+      <section class="stop" id="z3" data-p style="--c: #7fe3b0">
         <div class="stop__in">
           <article class="panel">
             <p class="tag">Концепт для стоматологии</p>
@@ -101,7 +99,7 @@
         </div>
       </section>
 
-      <section class="stop" id="law" data-p="2" style="--c: #e6bd6a">
+      <section class="stop" id="law" data-p style="--c: #e6bd6a">
         <div class="stop__in">
           <article class="panel">
             <p class="tag tag--live">Работающий сайт</p>
@@ -114,7 +112,7 @@
         </div>
       </section>
 
-      <section class="stop" id="astra" data-p="3" style="--c: #6fdcff">
+      <section class="stop" id="astra" data-p style="--c: #6fdcff">
         <div class="stop__in">
           <article class="panel">
             <p class="tag">Свой проект, в работе</p>
@@ -126,7 +124,7 @@
         </div>
       </section>
 
-      <section class="stop" id="sat" data-p="4" style="--c: #ff6a70">
+      <section class="stop" id="sat" data-p style="--c: #ff6a70">
         <div class="stop__in">
           <article class="panel">
             <p class="tag">Концепт для автосалона</p>
@@ -138,22 +136,9 @@
           </article>
         </div>
       </section>
-
-      <section class="stop" id="neo" data-p="5" style="--c: #b3a7ff">
-        <div class="stop__in">
-          <article class="panel">
-            <p class="tag">Концепт для салона электромобилей</p>
-            <h2>Neo Motors</h2>
-            <p>Тоже автосалон, но с предыдущим его не спутать. Посетитель примеряет на 3D-машину цвет, плёнку и диски и сохраняет картинку.</p>
-            <p class="fact">Калькулятор считает, сколько экономит зарядка вместо бензина</p>
-            <img class="still" src="img/neo-0.webp?v=1" alt="Первый экран сайта Neo Motors: фиолетовая машина в кольце заряда" width="1280" height="800" loading="lazy" />
-            <a class="btn btn--open" href="https://forsakenflame.github.io/neomotors-demo/" target="_blank" rel="noopener">Открыть сайт<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M6 14 14 6M7 6h7v7" fill="none" stroke="currentColor" stroke-width="2"/></svg></a>
-          </article>
-        </div>
-      </section>
     </div>
 
-    <section class="how" id="how" data-p="6">
+    <section class="how" id="how" data-p>
       <div class="how__in">
         <h2>Как появится ваш сайт</h2>
         <ol class="steps">
@@ -175,7 +160,7 @@
       </div>
     </section>
 
-    <section class="stop stop--last" id="yours" data-p="7">
+    <section class="stop stop--last" id="yours" data-p>
       <div class="stop__in">
         <form class="panel" id="form" novalidate>
           <h2>А здесь ваш адрес</h2>
@@ -188,9 +173,9 @@
   </main>
 
   <footer class="foot">
-    <p>Z3 и Neo Motors — концепты, компании их не заказывали. Demo Auto — вымышленный салон. Названия и логотипы принадлежат им.</p>
+    <p>Z3 — концепт, клиника его не заказывала, название и логотип принадлежат ей. Demo Auto — вымышленный салон.</p>
     <p>Карта: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">участники OpenStreetMap</a>, высота части зданий примерная.</p>
   </footer>
-  <script type="module" src="app.js?v=13"></script>
+  <script type="module" src="app.js?v=14"></script>
 </body>
 </html>

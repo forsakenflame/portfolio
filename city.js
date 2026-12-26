@@ -1,6 +1,6 @@
 /* Ночная Астана: настоящие здания, река и дороги (OpenStreetMap), полёт камеры и огонёк.
    Метры: x — восток, y — вверх, z — юг (север со знаком минус). Центр — 51.115, 71.445.
-   Номер p — где мы на маршруте: 0 — начало, 1…5 — работы, 6 — обзор города, 7 — вывеска.
+   Номер p — где мы на маршруте: 0 — начало, 1… — работы, HOW — обзор города, END — вывеска.
    Страница (app.js) только говорит «лети к p», всё движение считается здесь. */
 import * as THREE from 'three';
 import { LANDMARKS, makePalette } from './landmarks.js?v=5';
@@ -17,19 +17,21 @@ const az2 = (a) => [Math.sin(a * Math.PI / 180), Math.cos(a * Math.PI / 180)];
 const breath = () => new Promise((r) => setTimeout(r, 0));
 
 /* ---------- остановки: где стоит сцена, с какой стороны смотрит камера (az: 0 — с севера, 90 — с востока) ---------- */
-const STOPS = [
+const ALL = [
   { id: 'z3', at: [3235, 1128], base: 47, az: 230, dist: 178, up: 26, look: 30, accent: 0x7fe3b0 },
   { id: 'law', at: [2167, 3422], base: 26, az: 107, dist: 178, up: 30, look: 27, accent: 0xe0b35a },
   { id: 'astra', at: [-1009, 1474], base: 0, az: 30, dist: 250, up: 78, look: 62, accent: 0x52d6ff },
   { id: 'sat', at: [-1150, -1262], base: 42, az: 345, dist: 178, up: 28, look: 25, accent: 0xff3b46 },
   { id: 'neo', at: [-1021, -3426], base: 34, az: 75, dist: 178, up: 26, look: 25, accent: 0x9b8cff },
 ];
+// в полёт берём только те работы, что есть на странице: убрал раздел из index.html — остановка исчезла, вернул — появилась
+const STOPS = ALL.filter((s) => document.getElementById(s.id)), HOW = STOPS.length + 1, END = HOW + 1, ASTRA = STOPS.findIndex((s) => s.id === 'astra');
 const ROUTE = STOPS.map((s) => s.at);
 const SIGN = { at: [-560, -2700], base: 62, az: 196 };
 
 /* ---------- общий кусок шейдеров: небо, дымка, «где уже пролетел огонёк» ---------- */
 const COMMON = `
-  uniform float uDawn, uFog, uLit, uTime; uniform vec3 uCam, uEmber; uniform float uEmberI; uniform vec2 uR[5];
+  uniform float uDawn, uFog, uLit, uTime; uniform vec3 uCam, uEmber; uniform float uEmberI; uniform vec2 uR[${ROUTE.length}];
   float hash(vec2 p){ p = fract(p * vec2(.1031, .11369)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.13); }
   vec3 skyCol(vec3 d){
     float h = max(d.y, 0.), e = dot(normalize(d.xz + 1e-5), vec2(.94, .34)) * .5 + .5;
@@ -45,7 +47,7 @@ const COMMON = `
   }
   float routeT(vec2 q){
     float best = 1e9, t = 0.;
-    for (int i = 0; i < 4; i++) { vec2 a = uR[i], b = uR[i + 1] - a; float k = clamp(dot(q - a, b) / dot(b, b), 0., 1.), d = length(q - a - b * k); if (d < best) { best = d; t = float(i) + 1. + k; } }
+    for (int i = 0; i < ${ROUTE.length - 1}; i++) { vec2 a = uR[i], b = uR[i + 1] - a; float k = clamp(dot(q - a, b) / dot(b, b), 0., 1.), d = length(q - a - b * k); if (d < best) { best = d; t = float(i) + 1. + k; } }
     return t - .16 + best / 4200.;
   }
   vec3 earth(vec3 w){
@@ -85,7 +87,7 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(26000, 26000).rotateX(-Math.PI / 2), shader('varying vec3 w; void main(){ w = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }',
     `varying vec3 w; uniform float uGrid; void main(){
       vec3 c = earth(w);
-      float r = distance(w.xz, uR[2]), m = uGrid * smoothstep(uGrid * 1900., uGrid * 1900. - 260., r);
+      float r = distance(w.xz, uR[${ASTRA}]), m = uGrid * smoothstep(uGrid * 1900., uGrid * 1900. - 260., r);
       vec2 g = w.xz / 50., f = fwidth(g), l = 1. - smoothstep(vec2(0.), f * 1.5, abs(fract(g - .5) - .5)); float a = max(l.x, l.y) * clamp(.25 / max(f.x, f.y), 0., 1.);
       c = mix(c, vec3(.0025, .0070, .0170), m * .85); c += m * (a * vec3(.012, .085, .13) + vec3(.05, .45, .7) * exp(-abs(r - uGrid * 1880.) / 26.) * (1. - uGrid));
       gl_FragColor = vec4(fogged(c, w), 1.); }//end`, { depthWrite: false, depthTest: false }));
@@ -140,7 +142,7 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
         float on = step(hash(vec2(id, vR.w + ln * 13. + s)), mix(.26, .62, lit)), y = fract(av * max(vR.z - .5, 1.)), car = smoothstep(.0, .05, f) * smoothstep(.17, .07, f) * smoothstep(.05, .35, y) * smoothstep(.98, .65, y);
         car = mix(car * on, .05, smoothstep(14., 60., px));
         c += car * (s > 0. ? vec3(1.7, 1.5, 1.2) : vec3(1.5, .10, .06)) * (.5 + .6 * k);
-        float r = distance(w.xz, uR[2]), m = uGrid * smoothstep(uGrid * 1900., uGrid * 1900. - 260., r); c = mix(c, vec3(.02, .10, .16) + car * vec3(.4, 1.1, 1.4), m * .8);
+        float r = distance(w.xz, uR[${ASTRA}]), m = uGrid * smoothstep(uGrid * 1900., uGrid * 1900. - 260., r); c = mix(c, vec3(.02, .10, .16) + car * vec3(.4, 1.1, 1.4), m * .8);
         vec3 e = uEmber - w; c += vec3(1., .42, .11) * .16 * uEmberI / (1. + dot(e, e) / 2600.);
         gl_FragColor = vec4(fogged(c, w), 1.); }//end`, { depthWrite: false, depthTest: false, side: THREE.DoubleSide }));
     m.renderOrder = -7; m.frustumCulled = false; scene.add(m);
@@ -148,7 +150,7 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
   await breath();
 
   /* ---------- здания: стены и крыши одной сеткой, окна рисует шейдер ---------- */
-  const litAt = (x, z) => { let best = 1e9, t = 0; for (let i = 0; i < 4; i++) { const [ax, an] = ROUTE[i], bx = ROUTE[i + 1][0] - ax, bz = -(ROUTE[i + 1][1] - an), k = clamp(((x - ax) * bx + (z + an) * bz) / (bx * bx + bz * bz)), d = Math.hypot(x - ax - bx * k, z + an - bz * k); if (d < best) { best = d; t = i + 1 + k; } } return t - 0.16 + best / 4200; };
+  const litAt = (x, z) => { let best = 1e9, t = 0; for (let i = 0; i < ROUTE.length - 1; i++) { const [ax, an] = ROUTE[i], bx = ROUTE[i + 1][0] - ax, bz = -(ROUTE[i + 1][1] - an), k = clamp(((x - ax) * bx + (z + an) * bz) / (bx * bx + bz * bz)), d = Math.hypot(x - ax - bx * k, z + an - bz * k); if (d < best) { best = d; t = i + 1 + k; } } return t - 0.16 + best / 4200; };
   {
     const B = []; let i = 0, px = 0, py = 0, walls = 0;
     while (i < nb) { const n = D[i++], h = D[i++] / 4, P = []; for (let j = 0; j < n; j++) { px = (px + D[i++]) << 16 >> 16; py = (py + D[i++]) << 16 >> 16; P.push([px / 4, -py / 4]); } if (Math.hypot(P[0][0] - SIGN.at[0], P[0][1] + SIGN.at[1]) < 120) continue; B.push([h, P]); walls += n; }
@@ -186,7 +188,7 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
           c += (1. - on) * win * (1. - far) * vec3(.008, .012, .022);
           float cr = step(36., h) * step(.55, r0) * lit * (1. - uDawn * .6), ew = fwidth(w.y); c += cr * smoothstep(h - 1.5 - ew, h - .8, w.y) * mix(vec3(1., .62, .28), vec3(.35, .62, 1.), step(.8, r1)) * .9;
         } else c += vec3(.02, .012, .007) * lit;
-        float r = distance(w.xz, uR[2]), m = uGrid * smoothstep(uGrid * 1900., uGrid * 1900. - 260., r);
+        float r = distance(w.xz, uR[${ASTRA}]), m = uGrid * smoothstep(uGrid * 1900., uGrid * 1900. - 260., r);
         if (m > .001) {
           float ey = 0., ex = 0.;
           if (N.y < .5) { float fy = fwidth(w.y), fx = fwidth(vA.x), x = min(vA.x, vA.y - vA.x); ey = 1. - smoothstep(fy * .8, fy * 2.2, min(h - w.y, w.y)); ex = 1. - smoothstep(fx * .8, fx * 2.2, x); }
@@ -398,18 +400,18 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
     node(0, tall ? V(-1400, 1616, 40) : V(-1262, 1566, 26), V(-700, 1360, tall ? 118 : 116), tall ? 0.03 : 0.17, tall ? clamp(0.15 + (800 - H) * 0.0007, 0.15, 0.235) : -0.1, calm ? (tall ? V(-1130, 1478, 82) : V(-1092, 1467, 76)) : V(-1009, 1474, tall ? 90 : 84)); rest(0, 37, 37, tall ? 6 : 11, [-0.94, 0.34]);
     for (const s of STOPS) { const [a, b] = st(s), [dx, dn] = s.dir, r = [dn, -dx], A = s.id === 'astra', o = calm ? (A ? 40 : tall ? -34 : -50) : 0, f = calm ? (A ? 22 : -14) : 0; node(s.p, a, b, A ? (tall ? 0.17 : 0.245) : X, A && !tall ? 0.02 : Y, V(s.at[0] + dx * f - r[0] * o, s.at[1] + dn * f - r[1] * o, s.base + (A ? (calm ? 26 : 97) : SH + (calm ? 4 : tall ? 9 : 15)))); if (A) rest(s.p, 31, 31, 5, [0, 1]); else rest(s.p, tall ? 32 : 47, 26, tall ? 4 : 7, s.dir); }
     // обзор сверху и вывеска
-    node(6, V(-420, -4350, 560), V(-560, -1200, 60), 0, 0, V(-560, -3300, 330)); rest(6, 70, 70, -14, [0, 1]);
-    const [gx, gn] = az2(SIGN.az), d = 300 * (tall ? Math.min(far * 0.98, 1.95) : low ? 1.3 : 1); node(7, V(SIGN.at[0] + gx * d, SIGN.at[1] + gn * d, SIGN.base + 34), V(SIGN.at[0], SIGN.at[1], SIGN.base + (tall ? 36 : 20)), 0, tall ? 0.2 : low ? 0.23 : 0.13, V(SIGN.at[0], SIGN.at[1], SIGN.base + 64)); rest(7, tall ? 66 : 92, 34, 8, [gx, gn]);
+    node(HOW, V(-420, -4350, 560), V(-560, -1200, 60), 0, 0, V(-560, -3300, 330)); rest(HOW, 70, 70, -14, [0, 1]);
+    const [gx, gn] = az2(SIGN.az), d = 300 * (tall ? Math.min(far * 0.98, 1.95) : low ? 1.3 : 1); node(END, V(SIGN.at[0] + gx * d, SIGN.at[1] + gn * d, SIGN.base + 34), V(SIGN.at[0], SIGN.at[1], SIGN.base + (tall ? 36 : 20)), 0, tall ? 0.2 : low ? 0.23 : 0.13, V(SIGN.at[0], SIGN.at[1], SIGN.base + 64)); rest(END, tall ? 66 : 92, 34, 8, [gx, gn]);
     // перелёт — парабола: огонёк вырывается вперёд, взлетает, летит и садится у следующей работы; камера идёт следом и ниже, поэтому дуга видна
     const turn = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k, aim = (n) => [Math.atan2(n.l[0] - n.c[0], n.l[2] - n.c[2]), Math.atan2(n.l[1] - n.c[1], Math.hypot(n.l[0] - n.c[0], n.l[2] - n.c[2]))];
     for (const n of N) n.a = aim(n); nodes = N;
-    const hop = (q) => { const p = clamp(q, 0, 7), i = Math.min(6, Math.floor(p)), A = N[i], B = N[i + 1], hx = B.e[0] - A.e[0], hz = B.e[2] - A.e[2], L = Math.hypot(hx, hz) || 1; return { i, u: p - i, A, B, top: i > 4 ? 60 : clamp(L * 0.125, 200, 430), hx: hx / L, hz: hz / L, L }; };
+    const hop = (q) => { const p = clamp(q, 0, END), i = Math.min(HOW, Math.floor(p)), A = N[i], B = N[i + 1], hx = B.e[0] - A.e[0], hz = B.e[2] - A.e[2], L = Math.hypot(hx, hz) || 1, near = i >= HOW - 1 && L < 900; return { i, near, u: p - i, A, B, top: near ? 60 : clamp(L * 0.125, 200, 430), hx: hx / L, hz: hz / L, L }; };
     // way: 1 — листаем вперёд, −1 — назад; огонёк всегда впереди камеры
     embers = (p, way) => { const { A, B, u, top } = hop(p), s = mix(smooth(0.2, 1, u), smooth(0, 0.8, u), way * 0.5 + 0.5); return [mix(A.e[0], B.e[0], s), mix(A.e[1], B.e[1], s) + top * 4 * s * (1 - s), mix(A.e[2], B.e[2], s)]; };
     path = (p, F, way) => {
-      const { i, A, B, u, top, hx, hz, L } = hop(p), s = mix(smooth(0, 0.94, u), smooth(0.06, 1, u), way * 0.5 + 0.5), b = 4 * s * (1 - s), m = (k) => mix(A.c[k], B.c[k], s), side = i > 4 ? 0 : Math.min(L * 0.11, 340) * b * (tall && !i ? -1 : 1);
+      const { i, near, A, B, u, top, hx, hz, L } = hop(p), s = mix(smooth(0, 0.94, u), smooth(0.06, 1, u), way * 0.5 + 0.5), b = 4 * s * (1 - s), m = (k) => mix(A.c[k], B.c[k], s), side = near ? 0 : Math.min(L * 0.11, 340) * b * (tall && !i ? -1 : 1);
       const x = m(0) - hx * 60 * b + hz * side, y = m(1) + top * 0.52 * b, z = m(2) - hz * 60 * b - hx * side;
-      const w = smooth(0.03, 0.24, u) * (1 - smooth(0.78, 0.99, u)) * (i > 5 ? 0.5 : 0.92), sx = mix(mix(A.sx, B.sx, u), tall ? 0 : 0.1, w), sy = mix(mix(A.sy, B.sy, u), tall ? 0.12 : 0, w);
+      const w = smooth(0.03, 0.24, u) * (1 - smooth(0.78, 0.99, u)) * (i >= HOW ? 0.5 : 0.92), sx = mix(mix(A.sx, B.sx, u), tall ? 0 : 0.1, w), sy = mix(mix(A.sy, B.sy, u), tall ? 0.12 : 0, w);
       const fx = F[0] - x, fy = F[1] - y, fz = F[2] - z, up = Math.atan2(fy, Math.hypot(fx, fz)), half = cam.fov * Math.PI / 360, e = smooth(0, 1, u);
       let yaw = turn(turn(A.a[0], B.a[0], e), Math.atan2(fx, fz), w);
       // огонёк не выпускаем за край кадра: у краёв камера мягко доворачивает за ним
@@ -483,8 +485,8 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
     // первый выстрел: с бульвара свечой вверх и на круг у Байтерека
     let hidden = 0; if (!calm && (leg ? leg.first || (leg.j === 0 && leg.u > 0.8) : cur < 0.2)) { const t = born === null ? 0 : clamp((time - born) / INTRO), k = 1 - (1 - t) ** 2.6; if (born === null) hidden = 1; if (t < 1) { const y = mix(GUN.y, E.y, k) + Math.sin(Math.PI * Math.min(1, k * 1.02)) * 34; E.lerpVectors(GUN, E, k); E.y = Math.max(3, y); } }
     U.uEmber.value.copy(E);
-    U.uLit.value = calm ? cur + 0.35 : cur + 0.1; U.uDawn.value = smooth(5.1, 7, cur) * 0.92; U.uTime.value = time;
-    const from = (p) => leg ? (p === leg.j ? (leg.d[p] === undefined ? leg.u - 1 : mix(leg.d[p], 0, leg.u)) : leg.d[p] === undefined ? 9 : leg.d[p] + (leg.d[p] < -0.06 ? -leg.u : leg.u)) : cur - p, da = from(3);
+    U.uLit.value = calm ? cur + 0.35 : cur + 0.1; U.uDawn.value = smooth(HOW - 0.9, END, cur) * 0.92; U.uTime.value = time;
+    const from = (p) => leg ? (p === leg.j ? (leg.d[p] === undefined ? leg.u - 1 : mix(leg.d[p], 0, leg.u)) : leg.d[p] === undefined ? 9 : leg.d[p] + (leg.d[p] < -0.06 ? -leg.u : leg.u)) : cur - p, da = from(ASTRA + 1);
     U.uGrid.value = smooth(-0.28, 0, da) * (1 - smooth(0.12, 0.4, da));
     sky.position.copy(cam.position); scene.fog.color.setRGB(mix(0.03, 0.17, U.uDawn.value), mix(0.03, 0.14, U.uDawn.value), mix(0.055, 0.2, U.uDawn.value), THREE.LinearSRGBColorSpace);
     const dist = E.distanceTo(cam.position), pulse = 1 + 0.06 * Math.sin(time * 7) + 0.04 * Math.sin(time * 13);
@@ -505,7 +507,7 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
       if (s.ready) { s.kk = s.kk === undefined ? 0 : s.kk; s.kk += clamp(k - s.kk, -dt * 1.3, dt * 1.3); if (s.step) s.step(calm ? 1 : s.kk, calm ? 0 : time); }
       if (Math.abs(d) < 0.3) { s.slideT += dt; if (s.slideT > 4.2) { s.slideT = 0; s.slide = 1 - s.slide; } } s.uT.u1.value = clamp(s.uT.u1.value + (s.slide ? dt : -dt) / 0.9); s.uT.k.value = smooth(0, 1, s.uT.u1.value);
     }
-    const ds = signD = from(7); sign.g.visible = leg ? Math.abs(ds) < 0.7 || leg.j === 6 : cur > 5.6; if (sign.g.visible) sign.step(ds > 0 ? 1 - smooth(0.05, 0.28, ds) : smooth(-0.28, -0.05, ds), dt, time);
+    const ds = signD = from(END); sign.g.visible = leg ? Math.abs(ds) < 0.7 || leg.j === HOW : cur > HOW - 0.4; if (sign.g.visible) sign.step(ds > 0 ? 1 - smooth(0.05, 0.28, ds) : smooth(-0.28, -0.05, ds), dt, time);
     renderer.render(scene, cam); if (onFrame) onFrame(leg ? (leg.u > 0.7 ? leg.j : -9) : cur, dt);
   };
   // перелёт со свайпа: ровно за T секунд, с того места и с той скоростью, что есть сейчас, — без рывка, даже если передумали в воздухе
@@ -516,7 +518,7 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
       leg.u = Math.min(1, leg.u + dt / leg.T); cur = mix(leg.p0, leg.j, smooth(0, 1, leg.u)); vel = 0.6 * Math.sin(Math.PI * leg.u); heading = 1;
       if (leg.u >= 1) { frame(dt); cur = leg.j; vel = 0; leg = null; if (Math.abs(aim - cur) > 0.1) swing(aim); return; }
     } else if (hopTo) {
-      const q = hopTo, t = q.t = Math.min(1, q.t + dt / q.T), t2 = t * t, t3 = t2 * t, was = cur; cur = clamp((2 * t3 - 3 * t2 + 1) * q.a + (t3 - 2 * t2 + t) * q.v + (3 * t2 - 2 * t3) * q.to, 0, 7); vel = dt ? (cur - was) / dt : vel;
+      const q = hopTo, t = q.t = Math.min(1, q.t + dt / q.T), t2 = t * t, t3 = t2 * t, was = cur; cur = clamp((2 * t3 - 3 * t2 + 1) * q.a + (t3 - 2 * t2 + t) * q.v + (3 * t2 - 2 * t3) * q.to, 0, END); vel = dt ? (cur - was) / dt : vel;
       if (t >= 1) { hopTo = null; vel = 0; }
     } else { const d = aim - cur, top = Math.max(0.52, Math.abs(d) * 1.4); vel = mix(vel, clamp(d * 3.4, -top, top), 1 - Math.exp(-dt * 7)); cur += vel * dt; if (Math.abs(d) < 1e-4 && Math.abs(vel) < 1e-3) { cur = aim; vel = 0; } }
     frame(dt);
@@ -546,18 +548,18 @@ export async function createCity(canvas, { calm = false, onFrame, onLost } = {})
 
   return {
     // hop: цель — соседняя остановка, летим к ней целиком и не ждём, пока докрутится страница
-    fly(p, now, hop) { const to = clamp(p, 0, 7); aim = to; if (now) hopTo = null; else if (hop && !leg && !calm) { if (!hopTo || Math.abs(hopTo.to - to) > 0.1) swing(to); } else if (hopTo && Math.abs(hopTo.to - to) > 0.1) hopTo = null; if (now) { leg = null; cur = aim; vel = 0; if (comet) comet.cold(); } },
+    fly(p, now, hop) { const to = clamp(p, 0, END); aim = to; if (now) hopTo = null; else if (hop && !leg && !calm) { if (!hopTo || Math.abs(hopTo.to - to) > 0.1) swing(to); } else if (hopTo && Math.abs(hopTo.to - to) > 0.1) hopTo = null; if (now) { leg = null; cur = aim; vel = 0; if (comet) comet.cold(); } },
     // прямой перелёт к остановке j одной дугой; можно позвать и посреди другого перелёта
     jump(j) {
       if (calm || !view || (leg && leg.j === j)) return;
-      const d = {}; for (const s of STOPS) if (Math.abs(s.d) < 0.62) d[s.p] = s.d; if (Math.abs(signD) < 0.62) d[7] = signD;
+      const d = {}; for (const s of STOPS) if (Math.abs(s.d) < 0.62) d[s.p] = s.d; if (Math.abs(signD) < 0.62) d[END] = signD;
       const s = STOPS.find((q) => q.p === j); if (s) need(s);
       launch({ ...view, e: [...base0] }, j, { p0: cur, first: leg ? leg.first && leg.u < 0.5 : cur < 0.2, orb: [...whirl], d });
       aim = j; resting = true; hopTo = null;
     },
     get flying() { return !!leg; }, get left() { return hopTo ? hopTo.T * (1 - hopTo.t) : 0; },
     // модели и экраны готовим заранее, пока человек читает первый экран: тогда в полёте нет рывков
-    async warm() { carParts('./car-sat.js?v=2', 'sedan'); carParts('./car-neo.js?v=2', 'gt'); for (const s of STOPS) { if (dead) return; await need(s); } },
+    async warm() { carParts('./car-sat.js?v=2', 'sedan'); if (STOPS.some((s) => s.id === 'neo')) carParts('./car-neo.js?v=2', 'gt'); for (const s of STOPS) { if (dead) return; await need(s); } },
     start() { armed = time + 0.3; wake(); }, resize, sign: (t, face) => sign.draw(t, face),
     pause(x) { seen = !x; if (x) { cancelAnimationFrame(raf); raf = 0; for (const f of queue.splice(0)) f(); } else wake(); },
     get p() { return cur; },

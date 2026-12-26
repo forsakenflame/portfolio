@@ -3,7 +3,8 @@ const PHONE = '77474842590';                               // WhatsApp для з
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const root = document.documentElement, calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), smooth = (t) => t * t * (3 - 2 * t);
-const stops = $$('[data-p]', $('main')).map((el) => ({ el, p: +el.dataset.p, panel: $('.panel', el) }));
+const stops = $$('[data-p]', $('main')).map((el, p) => ({ el, p, panel: $('.panel', el) }));   // номер остановки — её порядок на странице
+const HOW = stops.findIndex((s) => s.el.id === 'how'), END = stops.length - 1;
 let city = null, marks = [], shown = -1, vh = innerHeight;
 
 /* ---------- прокрутка → маршрут ----------
@@ -11,29 +12,29 @@ let city = null, marks = [], shown = -1, vh = innerHeight;
 const measure = () => {
   vh = innerHeight; const y = scrollY;
   marks = stops.map(({ el, p }) => { const r = el.getBoundingClientRect(), top = r.top + y; return { p, a: top, b: Math.max(top, top + r.height - vh) }; });
-  const h = marks.find((m) => m.p === 6); h.a -= vh * 0.45; h.b = Math.max(h.a + vh * 0.48, h.b - vh * 0.1);
+  const h = marks.find((m) => m.p === HOW); h.a -= vh * 0.45; h.b = Math.max(h.a + vh * 0.48, h.b - vh * 0.1);
 };
 const where = (y = scrollY) => {
   const D = 0.045; let i = 0; while (i < marks.length - 1 && y >= marks[i + 1].a) i++;
   const m = marks[i], n = marks[i + 1], edge = (k) => (k.p === 0 ? 0 : k.p - D);
-  if (y <= m.b || !n) return clamp(m.p + (m.b > m.a ? (y - m.a) / (m.b - m.a) * 2 - 1 : 0) * D, m.p === 0 ? 0 : -1, 7);
+  if (y <= m.b || !n) return clamp(m.p + (m.b > m.a ? (y - m.a) / (m.b - m.a) * 2 - 1 : 0) * D, m.p === 0 ? 0 : -1, END);
   const t = smooth(clamp((y - m.b) / (n.a - m.b))); return m.p + D + (edge(n) - m.p - D) * t;
 };
-const links = $$('.route a');
+const links = $$('.route a'), stopOf = (a) => stops.findIndex((s) => s.el.id === a.hash.slice(1));
 const show = (p) => {
-  const i = stops.findIndex((s) => Math.abs(s.p - p) < (s.p === 6 ? 0.9 : 0.36));
+  const i = stops.findIndex((s) => Math.abs(s.p - p) < (s.p === HOW ? 0.9 : 0.36));
   const near = i < 0 ? -1 : stops.reduce((b, s, j) => (Math.abs(s.p - p) < Math.abs(stops[b].p - p) ? j : b), i);
   if (near === shown) return; shown = near;
   stops.forEach((s, j) => { if (s.panel) { s.el.classList.toggle('is-on', j === near); s.panel.inert = j !== near; } });
   if (near >= 0) mark(stops[near].p);
 };
-const mark = (p) => links.forEach((a) => { const on = +a.dataset.p === p; a.classList.toggle('is-on', on); if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
+const mark = (p) => links.forEach((a) => { const on = stopOf(a) === p; a.classList.toggle('is-on', on); if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
 // палец на экране ведёт огонёк сам; отпустил или крутнул колесо — огонёк летит до соседней остановки целиком
 const onScroll = () => { land(); if (!city || (gliding && goal >= 0)) return; const n = finger || calm || leap ? null : ahead(); if (n) city.fly(where(n.y), false, true); else city.fly(where()); };
 /* каждый свайп — целый перелёт: если прокрутка замерла на полпути, страница сама мягко доезжает до раздела, и огонёк садится */
 let idle = 0, lastY = scrollY, way = 1, finger = false;
 // где страница садится у раздела k, если прилетели сверху (dir 1) или снизу (−1)
-const seat = (k, dir) => { const r = (k.b - k.a) * 0.18; return dir > 0 ? (k.p === 6 ? k.a + vh * 0.45 : k.p === 7 ? k.b : k.a + r) : k.p === 6 ? k.b : k.p === 0 ? k.b - Math.min(k.b, vh * 0.3) : k.b - r; };
+const seat = (k, dir) => { const r = (k.b - k.a) * 0.18; return dir > 0 ? (k.p === HOW ? k.a + vh * 0.45 : k.p === END ? k.b : k.a + r) : k.p === HOW ? k.b : k.p === 0 ? k.b - Math.min(k.b, vh * 0.3) : k.b - r; };
 // куда ведёт этот свайп: null — мы у раздела, лететь некуда
 const ahead = () => {
   const y = scrollY; let i = 0; while (i < marks.length - 1 && y >= marks[i + 1].a) i++;
@@ -51,7 +52,7 @@ const land = () => { const y = scrollY; if (Math.abs(y - lastY) > 0.5) way = Mat
 let goal = -1;                                             // к какому разделу сейчас едет страница
 const at = () => { const y = scrollY + 2; let i = 0; while (i < marks.length - 1 && y >= marks[i + 1].a) i++; return i; };
 // сколько текста карточки «Как появится» ещё не видно в эту сторону
-const card = $('.how__in'), room = (dir) => { if (marks[at()].p !== 6) return 0; const q = card.getBoundingClientRect(); return dir > 0 ? q.bottom - vh : (q.bottom > vh * 0.5 ? 8 - q.top : 0); };
+const card = $('.how__in'), room = (dir) => { if (marks[at()].p !== HOW) return 0; const q = card.getBoundingClientRect(); return dir > 0 ? q.bottom - vh : (q.bottom > vh * 0.5 ? 8 - q.top : 0); };
 const ours = (dir, touch) => {
   if (!city || calm || root.classList.contains('is-menu')) return false; if (gliding && goal >= 0) return !!marks[goal + dir] || !marks[goal];
   const y = scrollY, i = at(), m = marks[i]; if (!marks[i + dir] && y >= m.a - 2 && y <= m.b + 2) return false;
@@ -106,7 +107,7 @@ const jump = (p, to, done) => {
 const go = (id, focus) => {
   const el = document.getElementById(id); if (!el) return;
   const t = id === 'works' ? $('#z3') : el, m = marks[stops.findIndex((s) => s.el === t)];
-  const to = !root.classList.contains('is-3d') || !m ? t.getBoundingClientRect().top + scrollY - (t.id === 'start' ? 0 : 70) : m.p === 6 ? t.getBoundingClientRect().top + scrollY : m.p === 0 ? 0 : (m.a + m.b) / 2;
+  const to = !root.classList.contains('is-3d') || !m ? t.getBoundingClientRect().top + scrollY - (t.id === 'start' ? 0 : 70) : m.p === HOW ? t.getBoundingClientRect().top + scrollY : m.p === 0 ? 0 : (m.a + m.b) / 2;
   const done = focus && (() => { t.setAttribute('tabindex', '-1'); t.focus({ preventScroll: true }); });
   if (city && m && !calm && (city.flying || Math.abs(city.p - m.p) > 0.3)) jump(m.p, to, done); else glideTo(to, done);
 };
@@ -149,7 +150,7 @@ history.scrollRestoration = 'manual';
     const t = document.createElement('canvas').getContext('webgl2'); if (!t) throw new Error('webgl'); t.getExtension('WEBGL_lose_context')?.loseContext();
     root.classList.add('is-3d'); measure(); show(where());
     const font = document.fonts ? Promise.race([document.fonts.load('800 100px "Alumni Sans"', 'ВАШ БИЗНЕС'), new Promise((r) => setTimeout(r, 3000))]).catch(() => {}) : 0;
-    const { createCity } = await import('./city.js?v=13');
+    const { createCity } = await import('./city.js?v=14');
     city = await createCity($('#city'), { calm, onFrame: (p) => { show(p); if (p >= 0 && !leap) root.classList.remove('is-jump'); }, onLost: plain });
     window.__city = city; measure(); city.fly(where(), true); city.start(); if (font) font.then(paint);
     requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add('is-ready')));
